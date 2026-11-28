@@ -1,0 +1,124 @@
+"""Run the ball-dodging experiment.
+
+Examples:
+  python train.py --mode random
+  python train.py --mode reflex
+  python train.py --mode learn
+  python train.py --mode learn+reflex
+  python train.py --compare            # run all four, plot together
+"""
+import argparse
+import csv
+import os
+import time
+
+import numpy as np
+
+from brain import Agent, RandomAgent
+from world import BallWorld
+
+MODES = ["random", "reflex", "learn", "learn+reflex"]
+
+
+def make_agent(mode, seed, reflex_strength):
+    if mode == "random":
+        return RandomAgent(seed=seed)
+    if mode == "reflex":
+        return Agent(reflex=reflex_strength, learn=False, seed=seed)
+    if mode == "learn":
+        return Agent(reflex=0.0, learn=True, seed=seed)
+    if mode == "learn+reflex":
+        return Agent(reflex=reflex_strength, learn=True, seed=seed)
+    raise ValueError(mode)
+
+
+def run(mode, steps, seed, window, reflex_strength, gif_path=None, gif_last=400):
+    world = BallWorld(seed=seed)
+    agent = make_agent(mode, seed, reflex_strength)
+    frame, reward = world.reset(), 0.0
+    curve, hits_w, arrived_w = [], 0, 0
+    frames = []
+    t0 = time.time()
+    for t in range(1, steps + 1):
+        a = agent.act(frame, reward)
+        frame, reward, info = world.step(a)
+        hits_w += info["hits"]
+        arrived_w += info["arrived"]
+        if gif_path and t > steps - gif_last:
+            frames.append((frame * 255).astype(np.uint8))
+        if t % window == 0:
+            rate = hits_w / max(arrived_w, 1)
+            curve.append((t, rate))
+            print(f"[{mode:>12}] step {t:>7}  hit rate {rate:5.1%}  "
+                  f"({hits_w}/{arrived_w})  {time.time() - t0:5.0f}s", flush=True)
+            hits_w = arrived_w = 0
+    if gif_path and frames:
+        import imageio
+        big = [np.kron(f, np.ones((8, 8), dtype=np.uint8)) for f in frames]
+        imageio.mimsave(gif_path, big, duration=0.05)
+    return curve, agent
+
+
+def save_features(agent, path):
+    import matplotlib.pyplot as plt
+    D = agent.cortex.D
+    r = agent.retina.out_res
+    n = min(64, D.shape[1])
+    fig, axes = plt.subplots(8, 8 * 2, figsize=(16, 8))
+    for i in range(n):
+        col = D[:, i]
+        lum = col[: r * r].reshape(r, r)
+        on = col[r * r: 2 * r * r].reshape(r, r) - col[2 * r * r:].reshape(r, r)
+        ax1, ax2 = axes[i // 8, (i % 8) * 2], axes[i // 8, (i % 8) * 2 + 1]
+        ax1.imshow(lum, cmap="gray")
+        ax2.imshow(on, cmap="bwr", vmin=-abs(on).max(), vmax=abs(on).max())
+        ax1.axis("off"); ax2.axis("off")
+    fig.suptitle("Learned cortex features: brightness (gray) | change ON-OFF (red/blue)")
+    fig.savefig(path, dpi=80)
+    plt.close(fig)
+
+
+def plot(curves, path):
+    import matplotlib.pyplot as plt
+    fig, ax = plt.subplots(figsize=(8, 4.5))
+    for mode, curve in curves.items():
+        t, r = zip(*curve)
+        ax.plot(t, r, label=mode, marker=".")
+    ax.set_xlabel("step"); ax.set_ylabel("hit rate (lower = better dodging)")
+    ax.set_ylim(0, 1); ax.legend(); ax.grid(alpha=0.3)
+    fig.tight_layout(); fig.savefig(path, dpi=100)
+    plt.close(fig)
+
+
+def main():
+    p = argparse.ArgumentParser()
+    p.add_argument("--mode", choices=MODES, default="learn")
+    p.add_argument("--compare", action="store_true")
+    p.add_argument("--steps", type=int, default=60000)
+    p.add_argument("--seed", type=int, default=0)
+    p.add_argument("--window", type=int, default=2000)
+    p.add_argument("--reflex", type=float, default=2.0, help="innate reflex strength")
+    p.add_argument("--out", default="results")
+    p.add_argument("--gif", action="store_true", help="save GIF of last 400 frames")
+    args = p.parse_args()
+    os.makedirs(args.out, exist_ok=True)
+
+    modes = MODES if args.compare else [args.mode]
+    curves = {}
+    for m in modes:
+        tag = m.replace("+", "_")
+        gif = os.path.join(args.out, f"view_{tag}.gif") if args.gif else None
+        curve, agent = run(m, args.steps, args.seed, args.window, args.reflex, gif)
+        curves[m] = curve
+        with open(os.path.join(args.out, f"curve_{tag}.csv"), "w", newline="") as fh:
+            csv.writer(fh).writerows([("step", "hit_rate"), *curve])
+        if hasattr(agent, "cortex") and agent.learn_on:
+            save_features(agent, os.path.join(args.out, f"features_{tag}.png"))
+    plot(curves, os.path.join(args.out, "hit_rate.png"))
+    print("\nFinal hit rate (mean of last 5 windows):")
+    for m, c in curves.items():
+        print(f"  {m:>12}: {np.mean([r for _, r in c[-5:]]):.1%}")
+
+
+if __name__ == "__main__":
+    main()
