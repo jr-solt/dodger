@@ -10,6 +10,7 @@ signals available at that connection.
 pip install -r requirements.txt
 python train.py --compare            # all four conditions, ~3 min
 python train.py --mode learn --gif   # one condition + GIF of what it sees
+python train.py --compare --task forage --steps 100000 --window 5000   # harder task, ~10 min
 ```
 
 Outputs go to `results/`: `hit_rate.png`, `features_*.png` (what the cortex learned),
@@ -39,11 +40,38 @@ Divisive normalization on the cortex output was required: without it the critic 
 
 Cortex features self-organize into position- and direction-tuned ball detectors.
 
+## Harder task: forage (friend vs foe)
+
+`--task forage`: half the balls are **foes** (solid disk, −1 on hit), half are **food**
+(hollow ring, +1 on catch). A looming reflex dodges both, so instinct scores ~0.
+Rings and disks are distinguishable on the 16×16 retina from ~10 steps before impact
+(z≈5), so the agent has time to see the difference and act.
+
+Results (100k steps, seed 0, mean of last 5 windows; score = food rate − foe hit rate):
+
+| Condition | Foe hit | Food caught | Score |
+|---|---|---|---|
+| random | 40% | 39% | −0.01 |
+| reflex only | 4% | 3% | −0.01 |
+| learn | 53% | 60% | +0.07 (noisy, ±0.1) |
+| learn + reflex | 2% | 4% | +0.02 |
+
+**The current brain fails this task.** `learn` mostly learns "approach balls" (both
+rates rise above random) with at best weak discrimination; `learn+reflex` can't
+override the instinct to flee food. Plots in `results/forage/`.
+
+Likely reasons / things to try:
+- Divisive normalization throws away magnitude; a single linear actor on 128 features
+  may not separate "ring at position p" from "disk at position p".
+- Credit assignment over ~10 steps with trace decay γλ=0.76 is weak.
+- Let reward (dopamine) modulate cortex learning so features become value-relevant,
+  not just reconstruction-relevant.
+- Gate the reflex by a learned "is it food?" signal instead of adding fixed logits.
+
 ## Known limits / next experiments
 
-- The reflex is too good: this task is easy for a hardwired looming detector. Make it
-  harder (faster or curving balls, cluttered background, several balls at once) so
-  learning has to beat the instinct.
+- The reflex is too good on `dodge`. `forage` fixes that (see above); other options:
+  curving balls, cluttered background, several balls at once.
 - The world model is trained but not used yet. Next: feed its prediction to the actor
   (anticipation), or let the agent practice in imagination (Dreamer-style).
 - `--curiosity` exists in `Agent` but is off; prediction error as reward may attract

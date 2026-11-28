@@ -6,6 +6,7 @@ Examples:
   python train.py --mode learn
   python train.py --mode learn+reflex
   python train.py --compare            # run all four, plot together
+  python train.py --compare --task forage   # foes (disks) vs food (rings)
 """
 import argparse
 import csv
@@ -32,11 +33,16 @@ def make_agent(mode, seed, reflex_strength):
     raise ValueError(mode)
 
 
-def run(mode, steps, seed, window, reflex_strength, gif_path=None, gif_last=400):
-    world = BallWorld(seed=seed)
+TASKS = {"dodge": dict(food_frac=0.0), "forage": dict(food_frac=0.5)}
+
+
+def run(mode, steps, seed, window, reflex_strength, gif_path=None, gif_last=400,
+        task="dodge"):
+    world = BallWorld(seed=seed, **TASKS[task])
+    forage = TASKS[task]["food_frac"] > 0
     agent = make_agent(mode, seed, reflex_strength)
     frame, reward = world.reset(), 0.0
-    curve, hits_w, arrived_w = [], 0, 0
+    curve, hits_w, arrived_w, eaten_w, food_w = [], 0, 0, 0, 0
     frames = []
     t0 = time.time()
     for t in range(1, steps + 1):
@@ -44,14 +50,18 @@ def run(mode, steps, seed, window, reflex_strength, gif_path=None, gif_last=400)
         frame, reward, info = world.step(a)
         hits_w += info["hits"]
         arrived_w += info["arrived"]
+        eaten_w += info["eaten"]
+        food_w += info["food_arrived"]
         if gif_path and t > steps - gif_last:
             frames.append((frame * 255).astype(np.uint8))
         if t % window == 0:
             rate = hits_w / max(arrived_w, 1)
-            curve.append((t, rate))
+            eat = eaten_w / max(food_w, 1)
+            curve.append((t, rate, eat))
+            extra = f"  food caught {eat:5.1%}  score {eat - rate:+.2f}" if forage else ""
             print(f"[{mode:>12}] step {t:>7}  hit rate {rate:5.1%}  "
-                  f"({hits_w}/{arrived_w})  {time.time() - t0:5.0f}s", flush=True)
-            hits_w = arrived_w = 0
+                  f"({hits_w}/{arrived_w}){extra}  {time.time() - t0:5.0f}s", flush=True)
+            hits_w = arrived_w = eaten_w = food_w = 0
     if gif_path and frames:
         import imageio
         big = [np.kron(f, np.ones((8, 8), dtype=np.uint8)) for f in frames]
@@ -78,14 +88,26 @@ def save_features(agent, path):
     plt.close(fig)
 
 
-def plot(curves, path):
+def plot(curves, path, forage=False):
     import matplotlib.pyplot as plt
-    fig, ax = plt.subplots(figsize=(8, 4.5))
+    n = 3 if forage else 1
+    fig, axes = plt.subplots(1, n, figsize=(8 * n if n == 1 else 15, 4.5), squeeze=False)
+    axes = axes[0]
     for mode, curve in curves.items():
-        t, r = zip(*curve)
-        ax.plot(t, r, label=mode, marker=".")
-    ax.set_xlabel("step"); ax.set_ylabel("hit rate (lower = better dodging)")
-    ax.set_ylim(0, 1); ax.legend(); ax.grid(alpha=0.3)
+        t, r, e = zip(*curve)
+        axes[0].plot(t, r, label=mode, marker=".")
+        if forage:
+            axes[1].plot(t, e, label=mode, marker=".")
+            axes[2].plot(t, np.array(e) - np.array(r), label=mode, marker=".")
+    axes[0].set_ylabel("foe hit rate (lower = better)")
+    if forage:
+        axes[1].set_ylabel("food catch rate (higher = better)")
+        axes[2].set_ylabel("score = food caught - foe hit rate")
+        axes[2].axhline(0, color="k", lw=0.8)
+    for i, ax in enumerate(axes):
+        ax.set_xlabel("step"); ax.grid(alpha=0.3); ax.legend()
+        if i < 2:
+            ax.set_ylim(0, 1)
     fig.tight_layout(); fig.savefig(path, dpi=100)
     plt.close(fig)
 
@@ -98,26 +120,34 @@ def main():
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--window", type=int, default=2000)
     p.add_argument("--reflex", type=float, default=2.0, help="innate reflex strength")
-    p.add_argument("--out", default="results")
+    p.add_argument("--task", choices=list(TASKS), default="dodge")
+    p.add_argument("--out", default=None, help="default: results/ or results/<task>/")
     p.add_argument("--gif", action="store_true", help="save GIF of last 400 frames")
     args = p.parse_args()
+    if args.out is None:
+        args.out = "results" if args.task == "dodge" else os.path.join("results", args.task)
     os.makedirs(args.out, exist_ok=True)
+    forage = TASKS[args.task]["food_frac"] > 0
 
     modes = MODES if args.compare else [args.mode]
     curves = {}
     for m in modes:
         tag = m.replace("+", "_")
         gif = os.path.join(args.out, f"view_{tag}.gif") if args.gif else None
-        curve, agent = run(m, args.steps, args.seed, args.window, args.reflex, gif)
+        curve, agent = run(m, args.steps, args.seed, args.window, args.reflex, gif,
+                           task=args.task)
         curves[m] = curve
         with open(os.path.join(args.out, f"curve_{tag}.csv"), "w", newline="") as fh:
-            csv.writer(fh).writerows([("step", "hit_rate"), *curve])
+            csv.writer(fh).writerows([("step", "hit_rate", "food_rate"), *curve])
         if hasattr(agent, "cortex") and agent.learn_on:
             save_features(agent, os.path.join(args.out, f"features_{tag}.png"))
-    plot(curves, os.path.join(args.out, "hit_rate.png"))
-    print("\nFinal hit rate (mean of last 5 windows):")
+    plot(curves, os.path.join(args.out, "hit_rate.png"), forage)
+    print("\nFinal (mean of last 5 windows):")
     for m, c in curves.items():
-        print(f"  {m:>12}: {np.mean([r for _, r in c[-5:]]):.1%}")
+        r = np.mean([x[1] for x in c[-5:]])
+        e = np.mean([x[2] for x in c[-5:]])
+        extra = f"  food {e:.1%}  score {e - r:+.2f}" if forage else ""
+        print(f"  {m:>12}: hit {r:.1%}{extra}")
 
 
 if __name__ == "__main__":
