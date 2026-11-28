@@ -11,6 +11,7 @@ pip install -r requirements.txt
 python train.py --compare            # all four conditions, ~3 min
 python train.py --mode learn --gif   # one condition + GIF of what it sees
 python train.py --compare --task forage --steps 100000 --window 5000   # harder task, ~10 min
+python train.py --task forage --mode learn --gamma 0.99 --trace-decay 0.95  # longer credit
 ```
 
 Outputs go to `results/`: `hit_rate.png`, `features_*.png` (what the cortex learned),
@@ -63,10 +64,27 @@ override the instinct to flee food. Plots in `results/forage/`.
 Likely reasons / things to try:
 - Divisive normalization throws away magnitude; a single linear actor on 128 features
   may not separate "ring at position p" from "disk at position p".
-- Credit assignment over ~10 steps with trace decay γλ=0.76 is weak.
+- Credit assignment over ~10 steps with trace decay γλ=0.76 is weak (tested below: not the fix).
 - Let reward (dopamine) modulate cortex learning so features become value-relevant,
   not just reconstruction-relevant.
 - Gate the reflex by a learned "is it food?" signal instead of adding fixed logits.
+
+### Longer credit assignment doesn't help (learn only, no reflex)
+
+`--gamma` / `--trace-decay` sweep, 100k steps; horizon ≈ 1/(1−γλ):
+
+| γ | λ | Horizon | Foe hit | Food caught | Score |
+|---|---|---|---|---|---|
+| 0.95 | 0.80 | ~4 | 53% | 60% | +0.07 |
+| 0.95 | 0.95 | ~10 | 68% | 73% | +0.05 |
+| 0.98 | 0.90 | ~8 | 46% | 49% | +0.04 |
+| 0.98 | 0.95 | ~14 | 67% | 68% | +0.01 |
+| 0.99 | 0.95 | ~17 | 63% | 65% | +0.02 |
+| 0.99 | 0.98 | ~30 | 72% | 73% | +0.01 |
+
+Longer horizons make the agent chase balls harder (both rates rise) but not
+discriminate: scores sit within noise (~±0.05) of zero. The bottleneck is the
+representation, not credit assignment: next try reward-modulated cortex learning.
 
 ## Known limits / next experiments
 

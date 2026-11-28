@@ -21,15 +21,15 @@ from world import BallWorld
 MODES = ["random", "reflex", "learn", "learn+reflex"]
 
 
-def make_agent(mode, seed, reflex_strength):
+def make_agent(mode, seed, reflex_strength, **kw):
     if mode == "random":
         return RandomAgent(seed=seed)
     if mode == "reflex":
-        return Agent(reflex=reflex_strength, learn=False, seed=seed)
+        return Agent(reflex=reflex_strength, learn=False, seed=seed, **kw)
     if mode == "learn":
-        return Agent(reflex=0.0, learn=True, seed=seed)
+        return Agent(reflex=0.0, learn=True, seed=seed, **kw)
     if mode == "learn+reflex":
-        return Agent(reflex=reflex_strength, learn=True, seed=seed)
+        return Agent(reflex=reflex_strength, learn=True, seed=seed, **kw)
     raise ValueError(mode)
 
 
@@ -37,10 +37,10 @@ TASKS = {"dodge": dict(food_frac=0.0), "forage": dict(food_frac=0.5)}
 
 
 def run(mode, steps, seed, window, reflex_strength, gif_path=None, gif_last=400,
-        task="dodge"):
+        task="dodge", agent_kw=None):
     world = BallWorld(seed=seed, **TASKS[task])
     forage = TASKS[task]["food_frac"] > 0
-    agent = make_agent(mode, seed, reflex_strength)
+    agent = make_agent(mode, seed, reflex_strength, **(agent_kw or {}))
     frame, reward = world.reset(), 0.0
     curve, hits_w, arrived_w, eaten_w, food_w = [], 0, 0, 0, 0
     frames = []
@@ -120,6 +120,10 @@ def main():
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--window", type=int, default=2000)
     p.add_argument("--reflex", type=float, default=2.0, help="innate reflex strength")
+    p.add_argument("--modes", nargs="+", choices=MODES, help="subset for --compare")
+    p.add_argument("--gamma", type=float, default=0.95, help="reward discount")
+    p.add_argument("--trace-decay", type=float, default=0.8,
+                   help="eligibility trace decay (lambda); credit horizon ~1/(1-gamma*lambda)")
     p.add_argument("--task", choices=list(TASKS), default="dodge")
     p.add_argument("--out", default=None, help="default: results/ or results/<task>/")
     p.add_argument("--gif", action="store_true", help="save GIF of last 400 frames")
@@ -129,13 +133,14 @@ def main():
     os.makedirs(args.out, exist_ok=True)
     forage = TASKS[args.task]["food_frac"] > 0
 
-    modes = MODES if args.compare else [args.mode]
+    modes = (args.modes or MODES) if args.compare else [args.mode]
+    agent_kw = dict(gamma=args.gamma, trace_decay=args.trace_decay)
     curves = {}
     for m in modes:
         tag = m.replace("+", "_")
         gif = os.path.join(args.out, f"view_{tag}.gif") if args.gif else None
         curve, agent = run(m, args.steps, args.seed, args.window, args.reflex, gif,
-                           task=args.task)
+                           task=args.task, agent_kw=agent_kw)
         curves[m] = curve
         with open(os.path.join(args.out, f"curve_{tag}.csv"), "w", newline="") as fh:
             csv.writer(fh).writerows([("step", "hit_rate", "food_rate"), *curve])
