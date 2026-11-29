@@ -175,18 +175,20 @@ class ImagineAgent(PatchAgent):
             self._learn_shift(B)
         self.B_prev = B
 
-        forced = self._reflex_move(frame)
-        if forced is not None:
-            action = forced
-        elif self.t <= self.pretrain or self.rng.random() < self.explore:
-            action = int(self.rng.integers(self.n_mot))
-        else:
-            s = self.imagine()
-            self.last_scores = s
-            best = np.flatnonzero(s >= s.max() - 1e-12)
-            action = int(self.rng.choice(best))
+        action = self.decide(frame)
         self.prev_action = action
         return action
+
+    def decide(self, frame):
+        forced = self._reflex_move(frame)
+        if forced is not None:
+            return forced
+        if self.t <= self.pretrain or self.rng.random() < self.explore:
+            return int(self.rng.integers(self.n_mot))
+        s = self.imagine()
+        self.last_scores = s
+        best = np.flatnonzero(s >= s.max() - 1e-12)
+        return int(self.rng.choice(best))
 
 
 def save_outcome_maps(agent, path):
@@ -278,3 +280,97 @@ class ObjectAgent(ImagineAgent):
         self.lit_obj, self.lit_obj_pos = best[ok], pos[ok]
         B[self.lit_obj, self.lit_obj_pos // g, self.lit_obj_pos % g] = 1.0
         return B
+
+
+class HabitAgent(ObjectAgent):
+    """Object brain + habits: "this salient object here -> this move" shortcuts.
+
+    Key: the most salient lit object right now (the lit object feature with the
+    strongest predicted reward or pain), as (object type, region of a 4x4 grid).
+    Whole scenes almost never repeat (median best match 0.36), so habits keyed on
+    whole scenes never collected votes; a salient-object key recurs often.
+
+    Forming: a decision counts when imagination clearly preferred one move (its
+    margin over the median move beats the running average margin), or when it
+    came from a habit. It then waits up to `window` frames:
+      pain            -> that move's vote -1
+      reward          -> +1
+      window passes   -> +`safe_vote` (nothing bad happened)
+    Votes are only written from real outcomes, never from imagination.
+
+    Using: if the key's top move has >= `min_votes` and twice the runner-up,
+    take it without imagining.
+    """
+
+    def __init__(self, window=6, safe_vote=0.25, min_votes=3.0, habits=True, **kw):
+        super().__init__(**kw)
+        self.window, self.safe_vote, self.min_votes = window, safe_vote, min_votes
+        self.habits_on = habits
+        self.HV = np.zeros((self.max_obj * 16, self.n_mot))   # key -> move votes
+        self.pending = []            # [key, move, frames left]
+        self.margin_avg = 0.0
+        self.n_habit_moves = self.n_imagined = 0
+        self.use_imagination = True
+
+    @property
+    def n_habits(self):
+        return int((np.abs(self.HV).sum(1) > 0).sum())
+
+    def _key(self):
+        n = self.n_obj
+        if n == 0 or self.B_prev is None:
+            return None
+        sal = self.B_prev[:n] * np.abs(self.w_rew[:n] - self.w_pain[:n])
+        i = int(sal.argmax())
+        if sal.flat[i] <= 1e-6:
+            return None
+        k, r, c = np.unravel_index(i, sal.shape)
+        reg = self.region
+        return int(k * 16 + reg[r] * 4 + reg[c])
+
+    def _settle(self, reward):
+        """Real outcomes write votes into the pending decisions."""
+        keep = []
+        for key, move, left in self.pending:
+            if reward < 0:
+                self.HV[key, move] -= 1.0
+            elif reward > 0:
+                self.HV[key, move] += 1.0
+            elif left <= 1:
+                self.HV[key, move] += self.safe_vote
+            else:
+                keep.append([key, move, left - 1])
+        self.pending = keep if reward == 0 else []
+
+    def act(self, frame, reward):
+        if self.habits_on and self.learn_on:
+            self._settle(reward)
+        return super().act(frame, reward)
+
+    def decide(self, frame):
+        forced = self._reflex_move(frame)
+        if forced is not None:
+            return forced
+        if self.t <= self.pretrain or self.rng.random() < self.explore:
+            return int(self.rng.integers(self.n_mot))
+        key = self._key() if self.habits_on else None
+        if key is not None:
+            v = np.sort(self.HV[key])
+            if v[-1] >= self.min_votes and v[-1] >= 2 * max(v[-2], 0):
+                move = int(self.HV[key].argmax())
+                self.n_habit_moves += 1
+                if self.learn_on:
+                    self.pending.append([key, move, self.window])
+                return move
+        if not self.use_imagination:
+            return int(self.rng.integers(self.n_mot))
+        s = self.imagine()
+        self.last_scores = s
+        self.n_imagined += 1
+        best = np.flatnonzero(s >= s.max() - 1e-12)
+        move = int(self.rng.choice(best))
+        margin = s.max() - np.median(s)
+        self.margin_avg += 0.01 * (margin - self.margin_avg)
+        if key is not None and self.learn_on and margin > self.margin_avg:
+            self.pending.append([key, move, self.window])
+        return move

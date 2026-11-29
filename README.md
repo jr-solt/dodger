@@ -405,7 +405,42 @@ Probe (single ball straight ahead, trained 60k steps): far away (z=4–6) both v
 (they look alike). Close: food at z=1.5 → +0.15, stays to catch it; foe at z=2.5 → −0.03,
 moves away. Before (patch features, independent links): a close foe was +0.65.
 
-Next: habit nodes (store "scene → move" shortcuts after a confirmed outcome); learn the
+### Habits (`--brain habit`)
+
+`HabitAgent` in `imagine_brain.py`: "this salient object here → this move" shortcuts on
+top of the object brain.
+
+- **Key:** the most salient lit object, i.e. the one with the strongest predicted
+  reward or pain, as (object type, 4×4 region). About 4,800 possible keys.
+- **Forming:** a decision counts when imagination clearly preferred one move, or when
+  it came from a habit. It then waits up to 6 frames: pain → that move's vote −1,
+  reward → +1, window passes safely → +0.25. Votes come only from real outcomes.
+- **Using:** if the key's top move has ≥3 votes and twice the runner-up, take it
+  without imagining. Habit moves are confirmed the same way, so bad habits weaken.
+
+First try, whole-scene keys: scenes almost never repeat (median best match 0.36,
+0.1% ≥ 0.9), so no habit ever collected enough votes.
+
+```bash
+OMP_NUM_THREADS=1 python train.py --brain habit --shift learned --shared-error --task forage
+```
+
+Forage, last 20k of 100k steps:
+
+| Run | Foe hit | Food caught | Moves by habit |
+|---|---|---|---|
+| no habits, seed 0 | 26% | 41% | 0% |
+| habits, seed 0 | 34% | 49% | 23% |
+| habits, seed 1 | 26% | 43% | 22% |
+| habits, `min_votes=6` | 31% | 43% | 5% |
+
+Habits take over a growing share of decisions (6% → 23% over training) with about the
+same score (+0.15 to +0.17). Frozen, no imagination at all (habit moves, otherwise random):
++0.07 to +0.11 vs 0 for random, so habits alone keep some of the discrimination. They
+don't save much time: imagination is already cheap (~2 ms/step). Frozen-agent tests are
+noisy (20k steps, no exploration) and vary a lot between runs.
+
+Next: commit to food earlier; learn the shift for more than one step at a time.; learn the
 view shift from experience instead of building it in (the final goal).
 
 ## Known limits / next experiments
