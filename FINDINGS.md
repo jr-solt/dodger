@@ -40,12 +40,15 @@ forage, because it flees food too. That is why forage was introduced.
 | **`object` + chained value (`--chain 0.9`)** | **34–38%** | **83–86%** | **+0.48 to +0.49** | **yes: chases food, ignores foes** |
 | `object` + chained value (`--chain 0.95`) | 34–47% | 87–88% | +0.40 to +0.54 | yes, as above |
 | `habit` + chained value (0.9 / 0.95) | 36–54% | 87–90% | +0.37 to +0.54 | yes, as above |
+| `object` + delay 3, no chain | 16–22% | 46–48% | +0.26 / +0.29 | yes |
+| `object` + local chain 0.9 + delay 3 | 10–14% | 79–81% | +0.67 / +0.69 | yes |
+| **`object` + chain 0.9 + delay 3 (current best)** | **9–11%** | **84–87%** | **+0.74 to +0.76 (4 seeds)** | **yes: dodges foes and catches food** |
 
 The highest score (+0.35) comes from "approach every ball", which catches most food
 but walks into foes more than random does. The object brain is the first that really
 discriminates: foe hits well below random, food at random level. Chained value
-(section 9) then lifted food catching to 83–90% while foe hits stay near random
-level (34–54%): the brain now clearly tells them apart, but only acts on food.
+(section 9) lifted food catching to 83–90%, and the outcome delay (section 10)
+then brought foe hits down to 9–11%: the brain now dodges foes *and* catches food.
 
 ### Dodge (100k steps unless noted)
 
@@ -101,6 +104,12 @@ level (34–54%): the brain now clearly tells them apart, but only acts on food.
    prediction (local TD) carried value about 5 frames further back and tripled the
    score. Unlike γ/λ on the old brain (lesson 6), it works here because the values
    sit on features that already tell food from foe.
+10. **Link outcomes to the moment they could still be told apart.** At contact a ring
+    is wider than the view and looks like a disk, so every catch taught "solid and
+    close = reward" and close foes netted positive. Linking each outcome to the view
+    3 frames earlier (when the types still differ and a dodge is still possible) cut
+    foe hits from ~35% to ~10%. Diagnosing this took separate reward/pain probes: the
+    net value hid that a close foe predicted reward as strongly as pain.
 
 ## Details by brain
 
@@ -271,13 +280,45 @@ so far balls were valued ≈ 0.
   slightly positive. The brain chases food and no longer bothers dodging, so foe hits
   rose back to about random.
 
+### 10. Fixing foe value: local chain and outcome delay (`--chain-mode`, `--delay`)
+
+Diagnosis (chain 0.9, separate reward and pain predictions):
+
+- Food and foe light **different object types** at z 2–8 (0% overlap), so it isn't
+  recognition.
+- In real play, food **never** follows a close foe (0%), and pain follows 30% of the
+  time. Yet a close foe predicted reward (+0.19) about as much as pain (+0.17).
+- Cause: at z ≲ 1 a ring is wider than the view, so the screen is nearly all white,
+  the same as a close disk (19–25% type overlap). Catches outnumber hits, so "solid
+  and close" learned net reward, and the chain carried it backwards.
+
+Tried:
+
+- **Local chain** (`--chain-mode local`): separate long-run links that bootstrap only
+  from what lights nearby next frame (the same ball), as mean value per lit cell.
+  (Sums diverged to ~1e14: an approaching ball lights more cells every frame.) On its
+  own: foe hits 29–34%, food 61–69%, score +0.29 to +0.40. Fewer hits, but less food.
+- **Outcome delay** (`--delay 3`): link each real outcome to the opacity map from 3
+  frames earlier; the chain then runs from there.
+
+| Object brain, forage, 100k | Foe hit | Food | Score |
+|---|---|---|---|
+| chain 0.9 | 34–38% | 83–86% | +0.48 / +0.49 |
+| delay 3, no chain | 16–22% | 46–48% | +0.26 / +0.29 |
+| local chain 0.9 + delay 3 | 10–14% | 79–81% | +0.67 / +0.69 |
+| **chain 0.9 + delay 3** | **9–11%** | **84–87%** | **+0.74, +0.75, +0.75, +0.76** (seeds 0–3) |
+
+- Both parts are needed: the delay fixes what close balls mean, the chain carries
+  value to far balls.
+- With delay, a foe at z = 3 is valued −0.12 (was ≈ 0) and food +0.44.
+- Once the delay is in, the local chain isn't needed.
+
 ## Open problems / next steps
 
-- **Dodge foes again with chained value.** Food value now reaches ~5 frames out, but
-  foe value stays ≈ 0 and foe hits went back to about random. Try a separate (longer)
-  chain for pain, a stronger pain signal, or check whether close foes and close food
-  share object types.
-- **Commit to food even earlier.** Food is valued from z ≈ 5–8 now, not from 11–14.
+- **Earlier commitment.** Food is valued from z ≈ 5 onward, not from 8–14 (at z ≥ 11
+  a ring is under 1.5 px and looks like a disk, so that part is the eye's limit).
+- **Habits** on top of the current best (they added nothing with the chain alone).
+- **Dodge task** with the current best, to see whether it matches the reflex (3–6%).
 - **Multi-step shift.** The learned kernel is one frame applied 4 times. It ignores
   type changes as balls grow, and the balls' own approach.
 - **More seeds.** Most comparisons rest on 1–2 seeds.
