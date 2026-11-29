@@ -313,7 +313,44 @@ Tried:
 - With delay, a foe at z = 3 is valued −0.12 (was ≈ 0) and food +0.44.
 - Once the delay is in, the local chain isn't needed.
 
+### 11. Atari Pong under the Atari 100k protocol (`pong.py`)
+
+A standard benchmark, to compare with other systems: 100k agent steps (400k frames,
+frame skip 4), no sticky actions. Score = game return (−21..21). Same eye as the ball
+world: the playfield as a 32×32 black-and-white image (ball ≈ 1 px, paddles 1×4 px).
+Moves: stay, up, down.
+
+| Agent (seed 0, mean of last 10 training games) | Return |
+|---|---|
+| random | −20.6 (published −20.7) |
+| object / habit / imagine, raw view (with and without chain + delay) | −21.0 |
+| object / habit, egocentric view (`--ego`) | −21.0 |
+| imagine, egocentric view | −20.0 |
+| object, egocentric, no walls (`--ego --no-walls`), delay 1 / 3 | −20.7 / −21.0 |
+| **imagine, egocentric, no walls, chain 0.9, delay 3** | **−19.6** (best 5-game window −18.6) |
+| hand-coded "move toward the ball" on the same egocentric frames | +10 |
+
+Published Atari 100k Pong scores, final policies: Efficient Rainbow −19.3, CURL −16.5,
+DrQ −8.5, SPR −5.9, SimPLe +12.8, EfficientZero +20.1; human 14.6.
+
+- **Raw view fails for a structural reason.** Pong needs the ball *relative to* the
+  paddle, but value is a sum over (type, absolute position). With almost only pain
+  (we never score), the brain parks the paddle where it was least blamed (bottom, 57%
+  of the time).
+- **Egocentric view** (frame re-centred on our paddle; fixed, nothing learned) makes
+  position mean "relative to me", as in the ball world. The learned shift then gets
+  the right direction for up and down.
+- **But the walls swamp the ball.** In the ego view the walls move with every paddle
+  move and cover far more cells than the 1-px ball. Removing them helped a little:
+  longer rallies (83 vs ~120 games in 100k steps), −19.6.
+- **The information is there:** a hand-coded tracker scores +10 on the same frames.
+  The limit is the brain: the 1-px ball is a weak signal, a single frame shows no
+  ball direction, and 4-frame imagination is short next to a ~30-frame crossing.
+
 ## Open problems / next steps
+
+- **Pong:** a more visible ball (bigger eye or a motion channel), ball direction as a
+  feature, longer imagination. More seeds before quoting a number.
 
 - **Earlier commitment.** Food is valued from z ≈ 5 onward, not from 8–14 (at z ≥ 11
   a ring is under 1.5 px and looks like a disk, so that part is the eye's limit).

@@ -44,6 +44,20 @@ seeds; see [FINDINGS.md](FINDINGS.md).
 4. **Act:** pick the best imagined move (optionally a habit move if the salient object
    has a confirmed one; habits add nothing once value is chained).
 
+### Atari Pong (Atari 100k protocol)
+
+`pong.py` runs the brains on Pong: 100k agent steps, frame skip 4, the same 32×32
+black-and-white eye. So far the best is −19.6 (imagine brain, egocentric view
+without walls), against −20.7 for random and −19.3 to +20.1 for published
+sample-efficient deep-RL agents. A hand-coded tracker on the same frames scores +10.
+Details: [FINDINGS.md](FINDINGS.md#11-atari-pong-under-the-atari-100k-protocol-pongpy).
+
+```bash
+pip install "gymnasium[atari]" ale-py
+python pong.py --random
+python pong.py --ego --no-walls --brain imagine --shared-error --chain 0.9 --delay 3
+```
+
 ## Run
 
 ```bash
@@ -87,6 +101,7 @@ Outputs go to `results/` (or `results/<task>/`, or `--out`): `hit_rate.png`,
 | Path | Contents |
 |---|---|
 | `world.py` | 3D ball world, dodge and forage |
+| `pong.py` | Atari Pong adapter and runner (Atari 100k protocol) |
 | `train.py` | training loop, conditions, plots |
 | `brain.py`, `matrix_brain.py`, `opacity_brain.py`, `grow_brain.py`, `patch_brain.py`, `imagine_brain.py` | the brains (`imagine_brain.py` holds `ImagineAgent`, `ObjectAgent`, `HabitAgent`) |
 | `results/` | saved runs per brain and task; `results/patch/patch_diag.py` checks patch-type purity; `results/chain_forage/chain_probe.py` trains and probes value by distance |
