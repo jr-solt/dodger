@@ -16,14 +16,18 @@ import time
 import numpy as np
 
 from brain import Agent, RandomAgent
+from matrix_brain import MatrixAgent, save_motor_maps
 from world import BallWorld
 
 MODES = ["random", "reflex", "learn", "learn+reflex"]
 
 
-def make_agent(mode, seed, reflex_strength, **kw):
+def make_agent(mode, seed, reflex_strength, brain="old", **kw):
     if mode == "random":
         return RandomAgent(seed=seed)
+    if brain == "matrix":
+        return MatrixAgent(reflex=1.0 if "reflex" in mode else 0.0,
+                           learn="learn" in mode, seed=seed)
     if mode == "reflex":
         return Agent(reflex=reflex_strength, learn=False, seed=seed, **kw)
     if mode == "learn":
@@ -120,6 +124,7 @@ def main():
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--window", type=int, default=2000)
     p.add_argument("--reflex", type=float, default=2.0, help="innate reflex strength")
+    p.add_argument("--brain", choices=["old", "matrix"], default="old")
     p.add_argument("--modes", nargs="+", choices=MODES, help="subset for --compare")
     p.add_argument("--gamma", type=float, default=0.95, help="reward discount")
     p.add_argument("--trace-decay", type=float, default=0.8,
@@ -135,6 +140,8 @@ def main():
 
     modes = (args.modes or MODES) if args.compare else [args.mode]
     agent_kw = dict(gamma=args.gamma, trace_decay=args.trace_decay)
+    if args.brain == "matrix":
+        agent_kw = dict(brain="matrix")
     curves = {}
     for m in modes:
         tag = m.replace("+", "_")
@@ -144,6 +151,8 @@ def main():
         curves[m] = curve
         with open(os.path.join(args.out, f"curve_{tag}.csv"), "w", newline="") as fh:
             csv.writer(fh).writerows([("step", "hit_rate", "food_rate"), *curve])
+        if isinstance(agent, MatrixAgent):
+            save_motor_maps(agent, os.path.join(args.out, f"motor_{tag}.png"))
         if hasattr(agent, "cortex") and agent.learn_on:
             save_features(agent, os.path.join(args.out, f"features_{tag}.png"))
     plot(curves, os.path.join(args.out, "hit_rate.png"), forage)

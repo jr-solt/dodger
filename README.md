@@ -93,6 +93,46 @@ Likely reasons / things to try:
 rise to ~70%). It never discriminates: every score sits within noise (~±0.05) of zero. The bottleneck is the
 representation, not credit assignment: next try reward-modulated cortex learning.
 
+## Node-matrix brain (`matrix_brain.py`, `--brain matrix`)
+
+A different approach: one recurrent spiking network, with reward and pain as node firings.
+
+- **Nodes:** 512 sensory (16×16 brightness + ON change), 256 recurrent hidden, 5 motor,
+  10 reward, 10 pain.
+- **Per frame:** the frame fires the sensory nodes for one tick, then the network runs
+  4 ticks on its own. The motor node that fires most picks the move (none → stay).
+- **Reflex:** if ≥6% of the screen is white, the motor node pointing away from the white
+  is forced to fire.
+- **Reward / pain:** catching food fires the reward nodes; a hit fires the pain nodes.
+- **Learning (modulated STDP):** pre fires at tick t−1 and post at t → fading tag
+  (post firing minus its target rate, so silence leaves a small negative tag).
+  Reward firing turns tags into strengthening, pain into weakening. Thresholds adapt
+  to keep each node at a target firing rate.
+
+```bash
+python train.py --brain matrix --compare --steps 100000 --window 5000
+```
+
+Dodge results (100k steps, seed 0, mean of last 5 windows; `results/matrix_dodge/`):
+
+| Condition | Hit rate |
+|---|---|
+| random | 40% |
+| learn | 33% |
+| reflex only | 6% |
+| learn + reflex | 10% |
+
+Learning helps a little (40% → 33%), far less than the old brain (→10%). Learning
+on top of the reflex makes it slightly *worse*. The pixel→motor maps
+(`motor_learn.png`) show a faint correct pattern: "right" is inhibited by pixels on
+the right, "down" by pixels below.
+
+What I found while tuning:
+- Without centered tags, pain can only weaken, and threshold adaptation cancels it:
+  no learning at all.
+- Motor nodes fire mostly from noise; pixel input reaches them on only 1 of 4 ticks.
+- Dodge has pain but no reward, so the network only learns what *not* to do.
+
 ## Known limits / next experiments
 
 - The reflex is too good on `dodge`. `forage` fixes that (see above); other options:
