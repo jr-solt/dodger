@@ -17,7 +17,11 @@ broadcast error (Rescorla-Wagner). Features shared by food and foe then can't
 explain both outcomes, so the credit moves to the features that tell them apart.
 
 Chained value (`chain`, 0 = off): outcome links also learn from the next
-frame's own prediction (local TD), so value reaches balls that are still far.
+frame's own prediction (TD), so value reaches balls that are still far.
+`chain_mode="global"` bootstraps from the whole next scene; `"local"` keeps
+separate long-run links that bootstrap only from what lights nearby next frame
+(the same ball), so food's value can't leak onto a foe that is close at the
+same time.
 
 Imagination: for each move, slide the feature-opacity map the way repeating
 that move for `horizon` frames would slide the view (built in: `shift` grid
@@ -47,8 +51,8 @@ class ImagineAgent(PatchAgent):
     def __init__(self, horizon=4, shift=1, feat_decay=0.6, eta=0.005,
                  explore=0.05, pretrain=20000, learn=True, reflex=0.0, seed=0,
                  shift_mode="builtin", reach=4, shift_lr=0.01, refresh=100,
-                 shared_error=False, rw_lr=0.05, chain=0.0,
-                 **patch_kw):
+                 shared_error=False, rw_lr=0.05, chain=0.0, chain_mode="global",
+                 chain_win=5, **patch_kw):
         super().__init__(mode="direct", feat_decay=feat_decay, explore=explore,
                          pretrain=pretrain, learn=learn, reflex=reflex, seed=seed,
                          **patch_kw)
@@ -59,6 +63,10 @@ class ImagineAgent(PatchAgent):
         self.w_rew = np.zeros((M, g, g))
         self.horizon, self.shift, self.eta_o = horizon, shift, eta
         self.shared_error, self.rw_lr, self.chain = shared_error, rw_lr, chain
+        self.chain_mode, self.chain_win = chain_mode, chain_win
+        # local chain: separate long-run links, learned from nearby next-frame value
+        self.c_pain = np.zeros((M, g, g))
+        self.c_rew = np.zeros((M, g, g))
         self.last_scores = np.zeros(self.n_mot)
         # learned shift: K[move, type, d] ~ P(type lit at p+d next frame | lit at p, move)
         self.shift_mode, self.shift_lr, self.refresh = shift_mode, shift_lr, refresh
@@ -68,6 +76,20 @@ class ImagineAgent(PatchAgent):
         self.K = np.zeros((self.n_mot, M, len(self.D)))
         self.B_prev = None                             # last frame's lit features (0/1)
         self.prev_action = None
+
+    def value(self, n):
+        """Predicted reward - pain per (feature type, position)."""
+        v = self.w_rew[:n] - self.w_pain[:n]
+        if self.chain_mode == "local" and self.chain > 0:
+            v = v + self.c_rew[:n] - self.c_pain[:n]
+        return v
+
+    def _box(self, X):
+        """Sum over a chain_win x chain_win window of grid cells (same size out)."""
+        h, g, w = self.chain_win // 2, X.shape[-1], self.chain_win
+        P = np.pad(X, ((h + 1, h), (h + 1, h)))
+        C = P.cumsum(0).cumsum(1)
+        return C[w:w + g, w:w + g] - C[:g, w:w + g] - C[w:w + g, :g] + C[:g, :g]
 
     # --- feature layer (overridden by ObjectAgent) ---------------------------
     def max_feat_types(self):
@@ -100,7 +122,7 @@ class ImagineAgent(PatchAgent):
             return self._imagine_learned()
         n = self.n_feat_types()
         F = self.F[:n]
-        value = self.w_rew[:n] - self.w_pain[:n]
+        value = self.value(n)
         k = int(round(self.horizon * self.shift))
         scores = np.empty(self.n_mot)
         for mv, (dr, dc) in enumerate(VIEW_SHIFT):
@@ -134,7 +156,7 @@ class ImagineAgent(PatchAgent):
         reach = int(np.abs(self.D).max())
         N = g + 2 * reach * self.horizon                  # no wrap-around into the crop
         V = np.zeros((n, N, N))
-        V[:, :g, :g] = self.w_rew[:n] - self.w_pain[:n]
+        V[:, :g, :g] = self.value(n)
         Vh = np.fft.rfft2(V)
         still = (np.abs(self.D).sum(1) == 0)
         self.VK = np.zeros((self.n_mot, self.max_feat_types(), g, g))
@@ -180,7 +202,8 @@ class ImagineAgent(PatchAgent):
         pain, rew = float(reward < 0) * abs(reward), float(reward > 0) * reward
         n = self.n_feat_types()
         F, F_now = F_old[:n], self.F[:n]
-        boot = self.chain if reward == 0 else 0.0
+        local = self.chain_mode == "local" and self.chain > 0
+        boot = self.chain if (reward == 0 and not local) else 0.0
         if self.shared_error:
             # one prediction from the whole lit pattern; every lit feature is
             # corrected by the same broadcast error (Rescorla-Wagner / NLMS)
@@ -194,6 +217,17 @@ class ImagineAgent(PatchAgent):
                 target = out + (boot * (F_now * w[:n]).sum() / max(F_now.sum(), 1e-6)
                                 if boot else 0.0)
                 w[:n] += self.eta_o * F * (target - w[:n])
+        if local:
+            # Local chain: around each position, the old pattern's long-run
+            # prediction moves toward chain x (immediate + long-run) value of what
+            # lights nearby on the next frame, i.e. mostly the same ball. A shared
+            # error per neighbourhood, so a food ball's future can't leak onto a
+            # foe elsewhere in the view.
+            N = self._box((F * F).sum(0)) + 1e-6
+            for c, w in ((self.c_pain, self.w_pain), (self.c_rew, self.w_rew)):
+                nxt = self._box((F_now * (w[:n] + c[:n])).sum(0))
+                old = self._box((F * c[:n]).sum(0))
+                c[:n] += self.rw_lr * F * ((self.chain * nxt - old) / N)[None]
 
     def decide(self, frame):
         forced = self._reflex_move(frame)
@@ -211,7 +245,7 @@ def save_outcome_maps(agent, path):
     """Predicted pain/reward per patch type (summed over positions), top types."""
     import matplotlib.pyplot as plt
     n = agent.n_types
-    net = (agent.w_rew[:n] - agent.w_pain[:n]).sum(axis=(1, 2))
+    net = agent.value(n).sum(axis=(1, 2))
     order = np.argsort(net)
     pick = np.r_[order[:10], order[-10:]]
     fig, axes = plt.subplots(2, 10, figsize=(12, 3.2))
@@ -336,7 +370,7 @@ class HabitAgent(ObjectAgent):
         n = self.n_obj
         if n == 0 or self.B_prev is None:
             return None
-        sal = self.B_prev[:n] * np.abs(self.w_rew[:n] - self.w_pain[:n])
+        sal = self.B_prev[:n] * np.abs(self.value(n))
         i = int(sal.argmax())
         if sal.flat[i] <= 1e-6:
             return None
