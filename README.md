@@ -309,6 +309,20 @@ Dodge: 40% → 14% (`eta=0.005`); 8–12% with `eta=0.02`.
 Sweep (forage, per 20k steps): `horizon=2` weaker (+0.15); `horizon=6` and seed 1 similar
 to the default.
 
+**Is it the world?** Same brain, different worlds (100k steps; first 20k = random moves,
+the world's own random baseline; last 20k shown):
+
+| World | Random foe/food | Learned foe/food | Score | Foe hits vs random |
+|---|---|---|---|---|
+| baseline | 37% / 41% | 52% / 80% | +0.28 | +15 pts |
+| slower balls (0.3, spawn every 20) | 27% / 27% | 48% / 88% | +0.40 | +21 pts |
+| faster moves (step 0.4) | 20% / 24% | 44% / 79% | +0.35 | +24 pts |
+| 64×64 eye (patch settings not rescaled) | 37% / 41% | 46% / 54% | +0.08 | +9 pts |
+
+A bigger reaction window makes it better at catching food, but foe hits stay well
+above random in every world. So the foe problem is in the brain, not the world. The
+64×64 run is inconclusive: 5×5 patches and the type cap were tuned for 32×32.
+
 Next: habit nodes (store "scene → move" shortcuts after a confirmed outcome); learn the
 view shift from experience instead of building it in (the final goal).
 

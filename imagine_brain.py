@@ -56,7 +56,7 @@ class ImagineAgent(PatchAgent):
         n = self.n_types
         F = self.F[:n]
         value = self.w_rew[:n] - self.w_pain[:n]
-        k = self.horizon * self.shift
+        k = int(round(self.horizon * self.shift))
         scores = np.empty(self.n_mot)
         for mv, (dr, dc) in enumerate(VIEW_SHIFT):
             scores[mv] = (self._slide(F, dr * k, dc * k) * value).sum()
