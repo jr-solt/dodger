@@ -202,6 +202,53 @@ Likely cause: a link stores one pixel's average outcome per move, and ring and d
 the same spot share most pixels, so the averages blur together. The shape cells are also
 diluted in the mean over hundreds of firing pixels.
 
+## Growing brain (`grow_brain.py`, `--brain grow`)
+
+Starts with only motor, reward and pain nodes and grows pattern nodes.
+
+- **Input pattern:** current 16×16 brightness (shape) + fading brightness trace (motion).
+- **Pattern nodes:** each stores one pattern; opacity = how similar the current input is
+  (cosine, lights from 0.8 up), fading ×0.6 per frame otherwise.
+- **Growth by novelty:** no node matches ≥0.8 → new node stores the current pattern;
+  otherwise the best match nudges toward it. Cap 10,000 nodes.
+- **Perception first:** for `--pretrain` steps (default 20k) it only watches (random
+  moves, no links).
+- **Consequences:** reward/pain snapshots move node→motor links toward ±motor opacity,
+  weighted by node opacity. Move = strongest opacity-weighted link drive.
+
+```bash
+OMP_NUM_THREADS=1 python train.py --brain grow --task forage --compare --steps 100000 --window 5000
+```
+
+**Perception phase alone** (no reward): the winning node is pure food or pure foe
+84–89% of the time for scenes with a nearby ball (chance 50%).
+
+**Forage** (100k steps, last 5 windows; `results/grow_forage/`):
+
+| Condition | Foe hit | Food caught | Score |
+|---|---|---|---|
+| random | 41% | 39% | −0.01 |
+| reflex only | 6% | 6% | −0.00 |
+| learn | 16% | 27% | **+0.12** |
+| learn + reflex | 8% | 20% | **+0.12** |
+
+Seed 1 (last 50k steps): +0.05. First brain to tell food from foe at all, and the
+first time learning on top of the reflex beats the reflex alone. Still mostly
+"avoid", though: it catches less food than random does.
+
+What mattered:
+- Sharp recognition (nodes light only from 0.8 similarity; ring vs disk is ~0.85).
+  From 0.5, food and foe nodes cross-lit and their links blended again (+0.02–0.04).
+- Faster node fading (0.6 vs 0.8): +0.03 → +0.10.
+- At the node cap, only true matches may adapt; otherwise nodes drift into mixtures.
+- Pretraining made little difference (+0.02 without vs +0.03–0.04 with, old settings).
+- One BLAS thread per process: ~8× faster when running several in parallel.
+
+Dodge (old settings: lights from 0.5, fade 0.8, cap 5000, with relief): 40% → 19%.
+
+Open issues: node count grows without limit (every 2–3-ball scene is a new pattern);
+strong avoid bias on forage.
+
 ## Known limits / next experiments
 
 - The reflex is too good on `dodge`. `forage` fixes that (see above); other options:

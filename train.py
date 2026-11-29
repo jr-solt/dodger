@@ -18,14 +18,18 @@ import numpy as np
 from brain import Agent, RandomAgent
 from matrix_brain import MatrixAgent, save_motor_maps
 from opacity_brain import OpacityAgent, save_opacity_maps
+from grow_brain import GrowingAgent
 from world import BallWorld
 
 MODES = ["random", "reflex", "learn", "learn+reflex"]
 
 
-def make_agent(mode, seed, reflex_strength, brain="old", **kw):
+def make_agent(mode, seed, reflex_strength, brain="old", pretrain=20000, **kw):
     if mode == "random":
         return RandomAgent(seed=seed)
+    if brain == "grow":
+        return GrowingAgent(reflex=1.0 if "reflex" in mode else 0.0,
+                            learn="learn" in mode, pretrain=pretrain, seed=seed)
     if brain == "opacity":
         return OpacityAgent(reflex=1.0 if "reflex" in mode else 0.0,
                             learn="learn" in mode, seed=seed)
@@ -130,10 +134,12 @@ def main():
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--window", type=int, default=2000)
     p.add_argument("--reflex", type=float, default=2.0, help="innate reflex strength")
-    p.add_argument("--brain", choices=["old", "matrix", "opacity"], default="old")
+    p.add_argument("--brain", choices=["old", "matrix", "opacity", "grow"], default="old")
     p.add_argument("--relief", action="store_true",
                    help="reward when a foe passes without hitting (default on for opacity)")
     p.add_argument("--no-relief", action="store_true")
+    p.add_argument("--pretrain", type=int, default=20000,
+                   help="grow brain: steps of watching only (random moves, no links)")
     p.add_argument("--modes", nargs="+", choices=MODES, help="subset for --compare")
     p.add_argument("--gamma", type=float, default=0.95, help="reward discount")
     p.add_argument("--trace-decay", type=float, default=0.8,
@@ -149,8 +155,10 @@ def main():
 
     modes = (args.modes or MODES) if args.compare else [args.mode]
     agent_kw = dict(gamma=args.gamma, trace_decay=args.trace_decay)
-    if args.brain in ("matrix", "opacity"):
+    if args.brain in ("matrix", "opacity", "grow"):
         agent_kw = dict(brain=args.brain)
+    if args.brain == "grow":
+        agent_kw["pretrain"] = args.pretrain
     relief = (args.relief or args.brain == "opacity") and not args.no_relief
     curves = {}
     for m in modes:
@@ -165,6 +173,8 @@ def main():
             save_opacity_maps(agent, os.path.join(args.out, f"motor_{tag}.png"))
             print(f"  babbled {agent.n_babble / agent.n_steps:.0%} of steps, "
                   f"recall firings/step {agent.n_recall / agent.n_steps:.1f}")
+        if isinstance(agent, GrowingAgent):
+            print(f"  pattern nodes grown: {agent.n}")
         if isinstance(agent, MatrixAgent):
             save_motor_maps(agent, os.path.join(args.out, f"motor_{tag}.png"))
         if hasattr(agent, "cortex") and agent.learn_on:
