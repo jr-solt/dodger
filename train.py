@@ -27,13 +27,13 @@ MODES = ["random", "reflex", "learn", "learn+reflex"]
 
 
 def make_agent(mode, seed, reflex_strength, brain="old", pretrain=20000,
-               patch_mode="direct", shift="builtin", shared_error=False, chain=0.0, chain_mode="global", **kw):
+               patch_mode="direct", shift="builtin", shared_error=False, chain=0.0, chain_mode="global", delay=1, **kw):
     if mode == "random":
         return RandomAgent(seed=seed)
     if brain in ("imagine", "object", "habit"):
         cls = {"imagine": ImagineAgent, "object": ObjectAgent, "habit": HabitAgent}[brain]
         return cls(reflex=1.0 if "reflex" in mode else 0.0, shift_mode=shift,
-                   shared_error=shared_error, chain=chain, chain_mode=chain_mode, learn="learn" in mode,
+                   shared_error=shared_error, chain=chain, chain_mode=chain_mode, delay=delay, learn="learn" in mode,
                    pretrain=pretrain, seed=seed)
     if brain == "patch":
         return PatchAgent(reflex=1.0 if "reflex" in mode else 0.0, mode=patch_mode,
@@ -158,6 +158,8 @@ def main():
                    help="imagine/object/habit: chained value discount (0 = off)")
     p.add_argument("--chain-mode", choices=["global", "local"], default="global",
                    help="chained value bootstraps from the whole next scene or only nearby")
+    p.add_argument("--delay", type=int, default=1,
+                   help="imagine/object/habit: link outcomes to the map this many frames earlier")
     p.add_argument("--pretrain", type=int, default=20000,
                    help="grow brain: steps of watching only (random moves, no links)")
     p.add_argument("--modes", nargs="+", choices=MODES, help="subset for --compare")
@@ -186,6 +188,7 @@ def main():
         agent_kw["shared_error"] = args.shared_error
         agent_kw["chain"] = args.chain
         agent_kw["chain_mode"] = args.chain_mode
+        agent_kw["delay"] = args.delay
     relief = (args.relief or args.brain == "opacity") and not args.no_relief
     curves = {}
     for m in modes:

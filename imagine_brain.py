@@ -52,7 +52,7 @@ class ImagineAgent(PatchAgent):
                  explore=0.05, pretrain=20000, learn=True, reflex=0.0, seed=0,
                  shift_mode="builtin", reach=4, shift_lr=0.01, refresh=100,
                  shared_error=False, rw_lr=0.05, chain=0.0, chain_mode="global",
-                 chain_win=5, **patch_kw):
+                 chain_win=5, delay=1, **patch_kw):
         super().__init__(mode="direct", feat_decay=feat_decay, explore=explore,
                          pretrain=pretrain, learn=learn, reflex=reflex, seed=seed,
                          **patch_kw)
@@ -64,6 +64,9 @@ class ImagineAgent(PatchAgent):
         self.horizon, self.shift, self.eta_o = horizon, shift, eta
         self.shared_error, self.rw_lr, self.chain = shared_error, rw_lr, chain
         self.chain_mode, self.chain_win = chain_mode, chain_win
+        # outcome delay: real outcomes are linked to the map from `delay` frames
+        # before (1 = the frame just before)
+        self.delay, self.F_hist = delay, []
         # local chain: separate long-run links, learned from nearby next-frame value
         self.c_pain = np.zeros((M, g, g))
         self.c_rew = np.zeros((M, g, g))
@@ -177,7 +180,11 @@ class ImagineAgent(PatchAgent):
 
     def act(self, frame, reward):
         self.t += 1
-        F_old = self.F.copy() if self.learn_on else None
+        F_old = None
+        if self.learn_on:
+            self.F_hist.append(self.F.copy())
+            self.F_hist = self.F_hist[-self.delay:]
+            F_old = self.F_hist[-1]
         B = self.feature_map(frame)
         self.F *= self.feat_decay
         np.maximum(self.F, B, out=self.F)
@@ -204,14 +211,22 @@ class ImagineAgent(PatchAgent):
         F, F_now = F_old[:n], self.F[:n]
         local = self.chain_mode == "local" and self.chain > 0
         boot = self.chain if (reward == 0 and not local) else 0.0
+        # Delay: up close food and foe look alike (a ring wider than the view is
+        # nearly all white), so outcomes are linked to the map `delay` frames
+        # earlier, when they still look different (and dodging is still possible).
+        maps = self.F_hist + [self.F]
+        if len(maps) > self.delay:
+            Fi, Fi_next = maps[0][:n], maps[1][:n]
+        else:
+            Fi, Fi_next = F, F_now
         if self.shared_error:
             # one prediction from the whole lit pattern; every lit feature is
             # corrected by the same broadcast error (Rescorla-Wagner / NLMS)
-            norm = (F * F).sum() + 1e-6
+            norm = (Fi * Fi).sum() + 1e-6
             for w, out in ((self.w_pain, pain), (self.w_rew, rew)):
-                target = out + (boot * (F_now * w[:n]).sum() if boot else 0.0)
-                err = target - (F * w[:n]).sum()
-                w[:n] += self.rw_lr * err * F / norm
+                target = out + (boot * (Fi_next * w[:n]).sum() if boot else 0.0)
+                err = target - (Fi * w[:n]).sum()
+                w[:n] += self.rw_lr * err * Fi / norm
         else:
             for w, out in ((self.w_pain, pain), (self.w_rew, rew)):
                 target = out + (boot * (F_now * w[:n]).sum() / max(F_now.sum(), 1e-6)

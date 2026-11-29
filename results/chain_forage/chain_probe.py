@@ -8,9 +8,10 @@ from world import BallWorld
 
 brain, chain, seed, steps = sys.argv[1], float(sys.argv[2]), int(sys.argv[3]), int(sys.argv[4])
 mode = sys.argv[5] if len(sys.argv) > 5 else "global"
+delay = int(sys.argv[7]) if len(sys.argv) > 7 else 1
 curve, agent = run("learn", steps, seed, 5000, 2.0, task="forage",
                    agent_kw=dict(brain=brain, shift="learned", shared_error=True,
-                                 chain=chain, chain_mode=mode))
+                                 chain=chain, chain_mode=mode, delay=delay))
 w = BallWorld(seed=99, food_frac=0.5)
 agent.learn_on = False
 n = agent.n_obj
@@ -28,10 +29,10 @@ for food in (True, False):
     probe["v_food" if food else "v_foe"] = row
 last = curve[-5:]
 hit = np.mean([c[1] for c in last]); eat = np.mean([c[2] for c in last])
-out = dict(brain=brain, chain=chain, mode=mode, seed=seed, hit=hit, food=eat, score=eat - hit,
+out = dict(brain=brain, chain=chain, mode=mode, delay=delay, seed=seed, hit=hit, food=eat, score=eat - hit,
            probe_z=[14, 11, 8, 5, 3, 1.5], **probe)
 print(json.dumps(out))
-with open(f"results/chain_forage/{brain}_c{chain}{'_local' if mode == 'local' else ''}_s{seed}.json", "w") as fh:
+with open(f"results/chain_forage/{brain}_c{chain}{'_local' if mode == 'local' else ''}{f'_d{delay}' if delay > 1 else ''}_s{seed}.json", "w") as fh:
     json.dump(out, fh)
 if len(sys.argv) > 6:                      # optional: save the trained agent
     import pickle
