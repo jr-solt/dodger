@@ -20,19 +20,21 @@ from matrix_brain import MatrixAgent, save_motor_maps
 from opacity_brain import OpacityAgent, save_opacity_maps
 from grow_brain import GrowingAgent
 from patch_brain import PatchAgent, save_patch_types
-from imagine_brain import ImagineAgent, save_outcome_maps
+from imagine_brain import ImagineAgent, ObjectAgent, save_outcome_maps
 from world import BallWorld
 
 MODES = ["random", "reflex", "learn", "learn+reflex"]
 
 
 def make_agent(mode, seed, reflex_strength, brain="old", pretrain=20000,
-               patch_mode="direct", shift="builtin", **kw):
+               patch_mode="direct", shift="builtin", shared_error=False, **kw):
     if mode == "random":
         return RandomAgent(seed=seed)
-    if brain == "imagine":
-        return ImagineAgent(reflex=1.0 if "reflex" in mode else 0.0, shift_mode=shift,
-                            learn="learn" in mode, pretrain=pretrain, seed=seed)
+    if brain in ("imagine", "object"):
+        cls = ObjectAgent if brain == "object" else ImagineAgent
+        return cls(reflex=1.0 if "reflex" in mode else 0.0, shift_mode=shift,
+                   shared_error=shared_error, learn="learn" in mode,
+                   pretrain=pretrain, seed=seed)
     if brain == "patch":
         return PatchAgent(reflex=1.0 if "reflex" in mode else 0.0, mode=patch_mode,
                           learn="learn" in mode, pretrain=pretrain, seed=seed)
@@ -143,13 +145,15 @@ def main():
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--window", type=int, default=2000)
     p.add_argument("--reflex", type=float, default=2.0, help="innate reflex strength")
-    p.add_argument("--brain", choices=["old", "matrix", "opacity", "grow", "patch", "imagine"], default="old")
+    p.add_argument("--brain", choices=["old", "matrix", "opacity", "grow", "patch", "imagine", "object"], default="old")
     p.add_argument("--relief", action="store_true",
                    help="reward when a foe passes without hitting (default on for opacity)")
     p.add_argument("--no-relief", action="store_true")
     p.add_argument("--patch-mode", choices=["direct", "scene"], default="direct")
     p.add_argument("--shift", choices=["builtin", "learned"], default="builtin",
                    help="imagine brain: how a move shifts the view")
+    p.add_argument("--shared-error", action="store_true",
+                   help="imagine/object brain: outcome links learn from one shared error")
     p.add_argument("--pretrain", type=int, default=20000,
                    help="grow brain: steps of watching only (random moves, no links)")
     p.add_argument("--modes", nargs="+", choices=MODES, help="subset for --compare")
@@ -167,14 +171,15 @@ def main():
 
     modes = (args.modes or MODES) if args.compare else [args.mode]
     agent_kw = dict(gamma=args.gamma, trace_decay=args.trace_decay)
-    if args.brain in ("matrix", "opacity", "grow", "patch", "imagine"):
+    if args.brain in ("matrix", "opacity", "grow", "patch", "imagine", "object"):
         agent_kw = dict(brain=args.brain)
-    if args.brain in ("grow", "patch", "imagine"):
+    if args.brain in ("grow", "patch", "imagine", "object"):
         agent_kw["pretrain"] = args.pretrain
     if args.brain == "patch":
         agent_kw["patch_mode"] = args.patch_mode
-    if args.brain == "imagine":
+    if args.brain in ("imagine", "object"):
         agent_kw["shift"] = args.shift
+        agent_kw["shared_error"] = args.shared_error
     relief = (args.relief or args.brain == "opacity") and not args.no_relief
     curves = {}
     for m in modes:
@@ -189,7 +194,9 @@ def main():
             save_opacity_maps(agent, os.path.join(args.out, f"motor_{tag}.png"))
             print(f"  babbled {agent.n_babble / agent.n_steps:.0%} of steps, "
                   f"recall firings/step {agent.n_recall / agent.n_steps:.1f}")
-        if isinstance(agent, ImagineAgent) and agent.learn_on:
+        if isinstance(agent, ObjectAgent):
+            print(f"  object types {agent.n_obj}")
+        elif isinstance(agent, ImagineAgent) and agent.learn_on:
             save_outcome_maps(agent, os.path.join(args.out, f"outcomes_{tag}.png"))
         if isinstance(agent, PatchAgent) and agent.learn_on:
             save_patch_types(agent, os.path.join(args.out, f"patch_types_{tag}.png"))

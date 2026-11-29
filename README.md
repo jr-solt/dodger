@@ -363,6 +363,48 @@ prediction and every lit feature is corrected by the same broadcast error. Mixed
 Seed 1 genuinely discriminates (2–3× more food than foe hits) but mostly by avoiding;
 seed 0 doesn't. Not reliable yet.
 
+### Object nodes (`--brain object`)
+
+A second grown layer, "patch of patches" (`ObjectAgent` in `imagine_brain.py`):
+
+- At each lit patch position, the patch types lit in a 7×7-cell window (14×14 px)
+  form a vector. Object types grow from these by novelty (cosine < 0.6 → new type,
+  cap 300) and are shared across positions. They start growing only after 5k steps,
+  once the patch vocabulary has settled.
+- Outcome links and the learned shift work on (object type, position).
+
+**Perception:** object types are purer than patch types (85–88% vs 70% weighted;
+up to 62% of object types are >90% food or foe, vs 31% of patch types).
+
+```bash
+OMP_NUM_THREADS=1 python train.py --brain object --shift learned --shared-error \
+    --task forage --compare --steps 100000 --window 5000
+```
+
+Forage (100k steps, last 5 windows; `results/object_forage/`):
+
+| Condition | Foe hit | Food caught | Score |
+|---|---|---|---|
+| random | 41% | 39% | −0.01 |
+| reflex only | 6% | 6% | 0.00 |
+| learn | 25% | 40% | +0.14 |
+| learn + reflex | 12% | 21% | +0.09 |
+
+Sweep, last 20k of 100k steps:
+
+| Variant | Foe hit | Food caught |
+|---|---|---|
+| objects, independent links, seed 0 / 1 | 64% / 58% | 79% / 80% |
+| objects + shared error, seed 0 / 1 | 26% / 28% | 41% / 41% |
+
+**First version that tells food from foe on both seeds:** foe hits well *below* random,
+food at random level. The score is lower than "approach everything" (+0.28 to +0.35)
+because it catches less food, but it's actually discriminating.
+
+Probe (single ball straight ahead, trained 60k steps): far away (z=4–6) both valued ≈ 0
+(they look alike). Close: food at z=1.5 → +0.15, stays to catch it; foe at z=2.5 → −0.03,
+moves away. Before (patch features, independent links): a close foe was +0.65.
+
 Next: habit nodes (store "scene → move" shortcuts after a confirmed outcome); learn the
 view shift from experience instead of building it in (the final goal).
 
