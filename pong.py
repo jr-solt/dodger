@@ -10,6 +10,12 @@ The brain sees what it sees in the ball world: a 32x32 black-and-white image
 the ball is ~1 px, each paddle a 1x4 px bar). Moves: 0 stay, 1 up, 2 down.
 Reward: +1 when we score, -1 when the opponent scores.
 
+Egocentric view (`--ego`): the frame is re-centred vertically on our paddle (a
+fixed fixation on the agent's own body, nothing learned), like the camera in the
+ball world: a position in view then means "relative to me", and moving the
+paddle shifts the whole view. The canvas is twice the playfield height (walls
+included) so the ball stays in view wherever it is, pooled 10x5 to 32x32.
+
     python pong.py --brain object --shift learned --shared-error --chain 0.9 --delay 3
     python pong.py --random
 """
@@ -24,8 +30,12 @@ BG = np.array([144, 72, 17])
 ACTIONS = [0, 2, 3]          # NOOP, RIGHT (paddle up), LEFT (paddle down)
 
 
+PADDLE = np.array([92, 186, 92])   # our paddle (right side)
+
+
 class PongWorld:
-    def __init__(self, seed=0):
+    def __init__(self, seed=0, ego=False):
+        self.ego, self.paddle_y = ego, 115.0
         import gymnasium as gym
         import ale_py
         gym.register_envs(ale_py)
@@ -36,10 +46,19 @@ class PongWorld:
         self.episodes = []           # finished game returns
         self.ret = 0.0
 
-    @staticmethod
-    def render(obs):
-        m = np.any(obs[34:194] != BG, axis=2)
-        return m.reshape(32, 5, 32, 5).max(axis=(1, 3)).astype(float)
+    def render(self, obs):
+        if not self.ego:
+            m = np.any(obs[34:194] != BG, axis=2)
+            return m.reshape(32, 5, 32, 5).max(axis=(1, 3)).astype(float)
+        ys = np.flatnonzero(np.all(obs[34:194, 140:144] == PADDLE, axis=2).any(1))
+        if ys.size:
+            self.paddle_y = 34 + ys.mean()
+        m = np.any(obs[24:210] != BG, axis=2)            # playfield + walls
+        canvas = np.zeros((320, 160), bool)
+        top = int(round(160 - (self.paddle_y - 24)))     # paddle centre -> row 160
+        lo, hi = max(top, 0), min(top + m.shape[0], 320)
+        canvas[lo:hi] = m[lo - top:hi - top]
+        return canvas.reshape(32, 10, 32, 5).max(axis=(1, 3)).astype(float)
 
     def reset(self):
         obs, _ = self.env.reset(seed=self.seed)
@@ -59,8 +78,8 @@ class PongWorld:
         return frame, float(r), {"done": done}
 
 
-def run(agent, steps, seed, log_every=5000):
-    world = PongWorld(seed)
+def run(agent, steps, seed, log_every=5000, ego=False):
+    world = PongWorld(seed, ego)
     frame, reward = world.reset(), 0.0
     t0 = time.time()
     for t in range(1, steps + 1):
@@ -91,6 +110,7 @@ def main():
     p.add_argument("--chain-mode", choices=["global", "local"], default="global")
     p.add_argument("--delay", type=int, default=1)
     p.add_argument("--pretrain", type=int, default=20000)
+    p.add_argument("--ego", action="store_true", help="view centred on our paddle")
     p.add_argument("--out", default="results/pong")
     a = p.parse_args()
 
@@ -102,7 +122,9 @@ def main():
                     chain=a.chain, chain_mode=a.chain_mode, delay=a.delay,
                     pretrain=a.pretrain, seed=a.seed)
         tag = f"{a.brain}_c{a.chain}_d{a.delay}"
-    eps = run(agent, a.steps, a.seed)
+    if a.ego:
+        tag += "_ego"
+    eps = run(agent, a.steps, a.seed, ego=a.ego)
     os.makedirs(a.out, exist_ok=True)
     with open(os.path.join(a.out, f"games_{tag}_s{a.seed}.csv"), "w", newline="") as fh:
         csv.writer(fh).writerows([("game", "return"), *enumerate(eps)])
