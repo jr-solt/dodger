@@ -323,6 +323,46 @@ A bigger reaction window makes it better at catching food, but foe hits stay wel
 above random in every world. So the foe problem is in the brain, not the world. The
 64×64 run is inconclusive: 5×5 patches and the type cap were tuned for 32×32.
 
+### Learned shift (`--shift learned`)
+
+Instead of the built-in slide, each move learns how it moves each patch type: if type k
+is lit at p and, after move m, at p+d on the next frame, link K[m,k,d] strengthens
+(local co-firing). Imagination spreads the opacity map through the learned kernel 4
+times. Implementation: the per-move "value seen through 4 frames" maps are precomputed
+with FFTs every 100 steps (2 ms/step; exactly matches the built-in slide for pure shifts).
+
+**It learns the right thing.** Learned mean shift per frame: left/right ±0.55 columns,
+up/down ±0.54 rows, stay ≈ 0. Depth-aware without being told: patches of close balls
+shift +0.84 cells/frame, far ones +0.41.
+
+| Forage (100k steps) | Foe hit | Food caught | Score |
+|---|---|---|---|
+| built-in shift | 52% | 80% | +0.28 |
+| learned shift, seed 0 | 57% | 92% | +0.35 |
+| learned shift, seed 1 | 67% | 89% | +0.22 |
+
+Dodge with learned shift: 40% → 8% at 40–60k steps, 13% at the end.
+
+**The foe problem is in the value, not the shift.** Probing a trained agent with a single
+ball straight ahead: a foe is valued *positive* at every distance (z=2.5: foe +0.65,
+food +1.81). Each feature learns its outcome on its own, so edge features shared by
+rings and disks all learn "reward" (it catches more food than it gets hit), outvoting
+the few features that tell them apart.
+
+**Shared error** (`shared_error=True`, Rescorla–Wagner): the lit pattern makes one
+prediction and every lit feature is corrected by the same broadcast error. Mixed
+(last 20k of 100k steps):
+
+| Variant | Foe hit | Food caught |
+|---|---|---|
+| learned shift, seed 0 | 45% | 53% |
+| learned shift, seed 1 | 9% | 19–27% |
+| learned shift, `rw_lr=0.01` | 50% | 54% |
+| built-in shift | 18% | 27% |
+
+Seed 1 genuinely discriminates (2–3× more food than foe hits) but mostly by avoiding;
+seed 0 doesn't. Not reliable yet.
+
 Next: habit nodes (store "scene → move" shortcuts after a confirmed outcome); learn the
 view shift from experience instead of building it in (the final goal).
 

@@ -27,11 +27,11 @@ MODES = ["random", "reflex", "learn", "learn+reflex"]
 
 
 def make_agent(mode, seed, reflex_strength, brain="old", pretrain=20000,
-               patch_mode="direct", **kw):
+               patch_mode="direct", shift="builtin", **kw):
     if mode == "random":
         return RandomAgent(seed=seed)
     if brain == "imagine":
-        return ImagineAgent(reflex=1.0 if "reflex" in mode else 0.0,
+        return ImagineAgent(reflex=1.0 if "reflex" in mode else 0.0, shift_mode=shift,
                             learn="learn" in mode, pretrain=pretrain, seed=seed)
     if brain == "patch":
         return PatchAgent(reflex=1.0 if "reflex" in mode else 0.0, mode=patch_mode,
@@ -148,6 +148,8 @@ def main():
                    help="reward when a foe passes without hitting (default on for opacity)")
     p.add_argument("--no-relief", action="store_true")
     p.add_argument("--patch-mode", choices=["direct", "scene"], default="direct")
+    p.add_argument("--shift", choices=["builtin", "learned"], default="builtin",
+                   help="imagine brain: how a move shifts the view")
     p.add_argument("--pretrain", type=int, default=20000,
                    help="grow brain: steps of watching only (random moves, no links)")
     p.add_argument("--modes", nargs="+", choices=MODES, help="subset for --compare")
@@ -171,6 +173,8 @@ def main():
         agent_kw["pretrain"] = args.pretrain
     if args.brain == "patch":
         agent_kw["patch_mode"] = args.patch_mode
+    if args.brain == "imagine":
+        agent_kw["shift"] = args.shift
     relief = (args.relief or args.brain == "opacity") and not args.no_relief
     curves = {}
     for m in modes:
