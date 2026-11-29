@@ -133,6 +133,7 @@ def main():
     p.add_argument("--brain", choices=["old", "matrix", "opacity"], default="old")
     p.add_argument("--relief", action="store_true",
                    help="reward when a foe passes without hitting (default on for opacity)")
+    p.add_argument("--no-relief", action="store_true")
     p.add_argument("--modes", nargs="+", choices=MODES, help="subset for --compare")
     p.add_argument("--gamma", type=float, default=0.95, help="reward discount")
     p.add_argument("--trace-decay", type=float, default=0.8,
@@ -150,7 +151,7 @@ def main():
     agent_kw = dict(gamma=args.gamma, trace_decay=args.trace_decay)
     if args.brain in ("matrix", "opacity"):
         agent_kw = dict(brain=args.brain)
-    relief = args.relief or args.brain == "opacity"
+    relief = (args.relief or args.brain == "opacity") and not args.no_relief
     curves = {}
     for m in modes:
         tag = m.replace("+", "_")

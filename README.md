@@ -181,6 +181,27 @@ Fixes it needed:
 Open issues: the recall cascade never actually fires on dodge (motor drive stays
 under 0.5), and learning on top of the reflex is still worse than the reflex alone.
 
+### Opacity brain on forage: fails to discriminate
+
+`--task forage` (reward nodes fire on food, pain on foe hits; `results/opacity_forage/`),
+100k steps, last 5 windows:
+
+| Variant | Foe hit | Food caught | Score |
+|---|---|---|---|
+| random | 41% | 39% | −0.01 |
+| reflex only | 6% | 5% | −0.01 |
+| learn, relief on | 18% | 15% | −0.03 |
+| learn + reflex, relief on | 9% | 9% | −0.01 |
+| learn, no relief (3 seeds) | 49–63% | 48–62% | −0.01 to −0.04 |
+| learn + innate solid/hollow cells (2 seeds, ±relief) | 63–85% | 67–86% | 0 to +0.07 |
+
+With relief it learns "avoid every ball"; without, "approach every ball". It never
+tells food from foe. Innate shape cells (`shape_cells=True`: solid = bright pixel with
+4 bright neighbours, hollow = dark pixel with 4 bright neighbours) barely help.
+Likely cause: a link stores one pixel's average outcome per move, and ring and disk at
+the same spot share most pixels, so the averages blur together. The shape cells are also
+diluted in the mean over hundreds of firing pixels.
+
 ## Known limits / next experiments
 
 - The reflex is too good on `dodge`. `forage` fixes that (see above); other options:

@@ -31,11 +31,12 @@ class OpacityAgent:
     def __init__(self, res=32, n_actions=5, n_reward=10, n_pain=10, ticks=4,
                  decay=0.95, fire_at=0.5, eta=0.01, recall_gain=1.0,
                  motor_min=0.0, explore=0.05, reflex=0.0, reflex_white=0.06,
-                 recall_into_senses=False, learn=True, seed=0):
+                 recall_into_senses=False, shape_cells=False, learn=True, seed=0):
         self.rng = np.random.default_rng(seed)
         self.retina = Retina(res)
         r = self.retina.out_res
-        self.n_sens = 2 * r * r
+        self.shape_cells = shape_cells
+        self.n_sens = (4 if shape_cells else 2) * r * r
         self.n_mot, self.n_rew, self.n_pain = n_actions, n_reward, n_pain
         self.mot = slice(self.n_sens, self.n_sens + n_actions)
         self.rew = slice(self.mot.stop, self.mot.stop + n_reward)
@@ -91,7 +92,13 @@ class OpacityAgent:
                     self._snapshot(-1)
 
         x, _, _ = self.retina(frame)
-        sens = x[: self.n_sens] > 0.25
+        r2 = self.retina.out_res ** 2
+        sens = x[: 2 * r2] > 0.25
+        if self.shape_cells:                      # innate solid / hollow detectors
+            b = x[:r2].reshape(self.retina.out_res, -1) > 0.5
+            p = np.pad(b, 1)
+            nb = p[:-2, 1:-1] & p[2:, 1:-1] & p[1:-1, :-2] & p[1:-1, 2:]
+            sens = np.concatenate([sens, (b & nb).ravel(), (~b & nb).ravel()])
         fired_this_frame = np.zeros(self.N, bool)
         firing = np.zeros(self.N, bool)
         firing[: self.n_sens] = sens
