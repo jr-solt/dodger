@@ -33,3 +33,7 @@ out = dict(brain=brain, chain=chain, mode=mode, seed=seed, hit=hit, food=eat, sc
 print(json.dumps(out))
 with open(f"results/chain_forage/{brain}_c{chain}{'_local' if mode == 'local' else ''}_s{seed}.json", "w") as fh:
     json.dump(out, fh)
+if len(sys.argv) > 6:                      # optional: save the trained agent
+    import pickle
+    agent.learn_on = True
+    pickle.dump(agent, open(sys.argv[6], "wb"))

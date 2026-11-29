@@ -223,11 +223,14 @@ class ImagineAgent(PatchAgent):
             # lights nearby on the next frame, i.e. mostly the same ball. A shared
             # error per neighbourhood, so a food ball's future can't leak onto a
             # foe elsewhere in the view.
-            N = self._box((F * F).sum(0)) + 1e-6
+            # Mean value per lit cell (not sums): an approaching ball lights more
+            # cells each frame, and sums would then grow geometrically.
+            act_old = self._box(F.sum(0)) + 1e-6
+            act_now = self._box(F_now.sum(0)) + 1e-6
             for c, w in ((self.c_pain, self.w_pain), (self.c_rew, self.w_rew)):
-                nxt = self._box((F_now * (w[:n] + c[:n])).sum(0))
-                old = self._box((F * c[:n]).sum(0))
-                c[:n] += self.rw_lr * F * ((self.chain * nxt - old) / N)[None]
+                nxt = self._box((F_now * (w[:n] + c[:n])).sum(0)) / act_now
+                old = self._box((F * c[:n]).sum(0)) / act_old
+                c[:n] += self.rw_lr * F * (self.chain * nxt - old)[None]
 
     def decide(self, frame):
         forced = self._reflex_move(frame)
