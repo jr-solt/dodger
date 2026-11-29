@@ -37,10 +37,15 @@ forage, because it flees food too. That is why forage was introduced.
 | `imagine`, learned shift | 57–67% | 89–92% | +0.22 to +0.35 | no (foe hits above random) |
 | **`object`** + learned shift + shared error | **25%** | **40%** | **+0.14** | **yes, both seeds** |
 | `habit` (object brain + habits) | 26–34% | 43–49% | +0.15 to +0.17 | yes |
+| **`object` + chained value (`--chain 0.9`)** | **34–38%** | **83–86%** | **+0.48 to +0.49** | **yes: chases food, ignores foes** |
+| `object` + chained value (`--chain 0.95`) | 34–47% | 87–88% | +0.40 to +0.54 | yes, as above |
+| `habit` + chained value (0.9 / 0.95) | 36–54% | 87–90% | +0.37 to +0.54 | yes, as above |
 
 The highest score (+0.35) comes from "approach every ball", which catches most food
 but walks into foes more than random does. The object brain is the first that really
-discriminates: foe hits well below random, food at random level.
+discriminates: foe hits well below random, food at random level. Chained value
+(section 9) then lifted food catching to 83–90% while foe hits stay near random
+level (34–54%): the brain now clearly tells them apart, but only acts on food.
 
 ### Dodge (100k steps unless noted)
 
@@ -89,6 +94,13 @@ discriminates: foe hits well below random, food at random level.
    outcome links and the shift could already learn while watching.
 8. **The world isn't the bottleneck.** Slower balls or faster movement raised food
    catching but not foe avoidance; the foe problem was in the value (lesson 3).
+9. **Behaviour was limited by time, not by size.** With good recognition, the brain
+   still valued far balls at ≈ 0, because reward only reached features seen in the
+   last few frames. The brain already had ~59k (object type, position) nodes, so
+   adding nodes would not help. Letting each frame learn from the next frame's own
+   prediction (local TD) carried value about 5 frames further back and tripled the
+   score. Unlike γ/λ on the old brain (lesson 6), it works here because the values
+   sit on features that already tell food from foe.
 
 ## Details by brain
 
@@ -234,12 +246,38 @@ Shortcuts of the form "this salient object here → this move", on top of the ob
     some of the discrimination.
   - Little time saved, since imagination is already cheap.
 
+### 9. Chained value (`--chain γ`)
+
+Question: would a bigger brain (fly-sized, ~14k nodes) make behaviour follow good
+recognition? No: the object brain already has ~59k (type, position) nodes. The limit
+was that reward only reached features seen just before contact (opacity 0.6/frame),
+so far balls were valued ≈ 0.
+
+- **Rule:** last frame's opacity map learns toward *what happened now + γ × what the
+  current pattern predicts*, with the same shared error. The chain is cut on a reward
+  or pain frame. Every quantity is local or broadcast.
+- **Probe** (value of a lone ball at distance z, object brain, seed 0):
+
+  | z | 14 | 11 | 8 | 5 | 3 | 1.5 |
+  |---|---|---|---|---|---|---|
+  | food, no chain | 0.00 | 0.00 | −0.01 | 0.00 | 0.00 | +0.10 |
+  | food, γ = 0.95 | 0.00 | 0.00 | +0.02 | +0.26 | +0.44 | +0.26 |
+  | foe, γ = 0.95 | −0.01 | −0.01 | −0.03 | −0.04 | 0.00 | +0.13 |
+
+- **Forage (100k, 2 seeds):** score +0.13/+0.14 → +0.48/+0.49 (γ 0.9) and
+  +0.54/+0.40 (γ 0.95). Food caught 40% → 83–88%; foe hits 25% → 34–47%.
+- **Habits add nothing now** (+0.37 to +0.54).
+- **Weakness:** foes are valued only slightly negative, and a very close foe even
+  slightly positive. The brain chases food and no longer bothers dodging, so foe hits
+  rose back to about random.
+
 ## Open problems / next steps
 
-- **Commit to food earlier.** The object brain values far balls at ≈ 0 and only acts
-  when very close, so it catches no more food than random. It needs to learn that a
-  far ball later revealed as food was worth approaching (or keep track of an object
-  across frames).
+- **Dodge foes again with chained value.** Food value now reaches ~5 frames out, but
+  foe value stays ≈ 0 and foe hits went back to about random. Try a separate (longer)
+  chain for pain, a stronger pain signal, or check whether close foes and close food
+  share object types.
+- **Commit to food even earlier.** Food is valued from z ≈ 5–8 now, not from 11–14.
 - **Multi-step shift.** The learned kernel is one frame applied 4 times. It ignores
   type changes as balls grow, and the balls' own approach.
 - **More seeds.** Most comparisons rest on 1–2 seeds.

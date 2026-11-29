@@ -25,20 +25,22 @@ signals available at that connection (plus broadcast reward/pain signals).
 | `imagine` | `imagine_brain.py` | Patch features → reward/pain links; imagines each move, picks the best | +0.22 to +0.35 (no discrimination) | 13% |
 | **`object`** | `imagine_brain.py` | + grown object types ("patch of patches"), shared-error learning | **+0.14, discriminates** | — |
 | `habit` | `imagine_brain.py` | + "salient object → move" habits confirmed by real outcomes | +0.15 to +0.17 | — |
+| **`object --chain 0.9`** | `imagine_brain.py` | + chained value: each frame learns from the next frame's prediction (local TD) | **+0.48 to +0.49** | — |
 
 Reflex alone: 3–6% hits on dodge, ≈ 0 on forage. Scores are from 100k steps on 1–2
 seeds; see [FINDINGS.md](FINDINGS.md).
 
-### Current best: object brain with imagination and habits
+### Current best: object brain with chained value and imagination
 
 1. **See:** 5×5 patch types and object types, both grown by novelty and shared across
    positions. Each (type, position) node has a fading opacity.
-2. **Predict:** object nodes link to reward and pain nodes, learned from what really
-   happened with one shared error.
+2. **Predict:** object nodes link to reward and pain nodes, learned with one shared
+   error from what really happened plus γ × what the next frame predicts (chained
+   value, so far balls get value too).
 3. **Imagine:** for each move, shift the opacity map 4 frames ahead using a shift
    learned from co-firing, then score predicted reward − pain.
-4. **Act:** pick the best imagined move, or a habit move if the salient object has a
-   confirmed one.
+4. **Act:** pick the best imagined move (optionally a habit move if the salient object
+   has a confirmed one; habits add nothing once value is chained).
 
 ## Run
 
@@ -54,6 +56,7 @@ python train.py --task forage --compare --steps 100000 --window 5000
 python train.py --brain imagine --shift learned --task forage --mode learn --steps 100000 --window 5000
 python train.py --brain object  --shift learned --shared-error --task forage --compare --steps 100000 --window 5000
 python train.py --brain habit   --shift learned --shared-error --task forage --mode learn --steps 100000 --window 5000
+python train.py --brain object  --shift learned --shared-error --chain 0.9 --task forage --mode learn --steps 100000 --window 5000  # current best
 ```
 
 Conditions (`--mode` / `--compare`): `random`, `reflex`, `learn`, `learn+reflex`.
@@ -66,6 +69,7 @@ Useful flags:
 | `--pretrain N` | grow/patch/imagine/object/habit: N steps of watching only (random moves) first, default 20k |
 | `--shift {builtin,learned}` | imagine/object/habit: how a move shifts the view |
 | `--shared-error` | imagine/object/habit: outcome links learn from one shared error |
+| `--chain γ` | imagine/object/habit: chained value (local TD) with discount γ, 0 = off |
 | `--patch-mode {direct,scene}` | patch brain readout |
 | `--relief` / `--no-relief` | reward when a foe passes without hitting (default on for `opacity`) |
 | `--gamma`, `--trace-decay` | old brain credit assignment |
@@ -81,11 +85,11 @@ Outputs go to `results/` (or `results/<task>/`, or `--out`): `hit_rate.png`,
 | `world.py` | 3D ball world, dodge and forage |
 | `train.py` | training loop, conditions, plots |
 | `brain.py`, `matrix_brain.py`, `opacity_brain.py`, `grow_brain.py`, `patch_brain.py`, `imagine_brain.py` | the brains (`imagine_brain.py` holds `ImagineAgent`, `ObjectAgent`, `HabitAgent`) |
-| `results/` | saved runs per brain and task; `results/patch/patch_diag.py` checks patch-type purity |
+| `results/` | saved runs per brain and task; `results/patch/patch_diag.py` checks patch-type purity; `results/chain_forage/chain_probe.py` trains and probes value by distance |
 | `FINDINGS.md` | everything tried, results, lessons, next steps |
 
 ## Next
 
-- Commit to food earlier (far balls are currently valued ≈ 0).
+- Dodge foes again: with chained value, food is chased but foe hits are back to about random.
 - Multi-step learned shift, more seeds, 64×64 eye with rescaled patches.
 - See [FINDINGS.md](FINDINGS.md#open-problems--next-steps).
