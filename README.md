@@ -271,6 +271,47 @@ have solid parts too, so these can't be pure).
   centred credit (`centered=True`) doesn't help.
 - Scene: ≈ random at 50k steps and slow (~25 ms/step); stopped.
 
+## Imagination brain (`imagine_brain.py`, `--brain imagine`)
+
+Recognise → predict reward/pain → imagine moves → act.
+
+- **Perception:** patch layer from `patch_brain`. Feature nodes = (patch type, 14×14
+  patch position), fading opacity ×0.6 per frame.
+- **Outcome links:** every frame, each feature's links to the reward and pain nodes
+  move toward what happened (1 if they fired, else 0), weighted by its opacity. Faded
+  earlier features learn to *predict* what follows. No link depends on the move made,
+  so no move can lock in.
+- **Imagination:** for each move, slide the opacity map as if repeating that move for 4
+  frames (built-in shift: 1 cell = 2 px per frame), score = predicted reward − pain,
+  best move wins. Imagined maps never grow nodes or change links.
+- Perception-only phase (`--pretrain`, 20k steps) first; outcome links already learn there.
+
+```bash
+OMP_NUM_THREADS=1 python train.py --brain imagine --task forage --compare --steps 100000 --window 5000
+```
+
+Forage (100k steps, last 5 windows; `results/imagine_forage/`):
+
+| Condition | Foe hit | Food caught | Score |
+|---|---|---|---|
+| random | 41% | 39% | −0.01 |
+| reflex only | 6% | 6% | 0.00 |
+| learn | 52% | 80% | **+0.28** |
+| learn + reflex | 25% | 29% | +0.04 |
+
+Best so far by far (growing brain: +0.12). Right after pretraining it reaches
++0.35–0.45 (food 81–90%), then foe hits creep above random: it learns "approach small
+balls" before it can tell them apart (shapes only differ up close). The reflex hurts
+here because it fires before imagination and flees food too.
+
+Dodge: 40% → 14% (`eta=0.005`); 8–12% with `eta=0.02`.
+
+Sweep (forage, per 20k steps): `horizon=2` weaker (+0.15); `horizon=6` and seed 1 similar
+to the default.
+
+Next: habit nodes (store "scene → move" shortcuts after a confirmed outcome); learn the
+view shift from experience instead of building it in (the final goal).
+
 ## Known limits / next experiments
 
 - The reflex is too good on `dodge`. `forage` fixes that (see above); other options:
