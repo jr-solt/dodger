@@ -32,14 +32,17 @@ class PatchAgent:
                  scene_new_at=0.8, scene_decay=0.6, scene_lr=0.05,
                  max_scenes=3000, motor_decay=0.8, eta=0.05, explore=0.05,
                  pretrain=20000, learn=True, reflex=0.0, reflex_white=0.06,
-                 centered=False, seed=0):
+                 centered=False, motion=False, seed=0):
         self.rng = np.random.default_rng(seed)
         self.patch, self.stride, self.grid = patch, stride, grid
         self.n_pos = (res - patch) // stride + 1
         # region index of each patch position along one axis
         self.region = np.arange(self.n_pos) * grid // self.n_pos
         self.patch_new_at, self.patch_lr, self.max_types = patch_new_at, patch_lr, max_types
-        self.T = np.zeros((max_types, patch * patch))   # patch type prototypes
+        # motion: each patch also holds its pixels that just turned on / off, so a
+        # moving ball gets a type per direction
+        self.motion, self.prev_frame = motion, None
+        self.T = np.zeros((max_types, patch * patch * (3 if motion else 1)))  # prototypes
         self.n_types = 0
         self.type_hits = np.zeros((max_types, 2))       # diagnostics: foe / food
         self.mode = mode
@@ -73,6 +76,11 @@ class PatchAgent:
     def see(self, frame, grow=True):
         """Light patch types at every position; return active feature indices."""
         P = self._patches(frame)
+        if self.motion:
+            prev = frame if self.prev_frame is None else self.prev_frame
+            P = np.hstack([P, self._patches(np.clip(frame - prev, 0, 1)),
+                           self._patches(np.clip(prev - frame, 0, 1))])
+            self.prev_frame = frame.copy()
         norms = np.linalg.norm(P, axis=1)
         live = np.flatnonzero(norms > 0)                # skip blank patches
         if live.size == 0:
@@ -180,7 +188,7 @@ def save_patch_types(agent, path, purity=None):
     for i, ax in enumerate(axes.ravel()):
         ax.axis("off")
         if i < n:
-            ax.imshow(agent.T[i].reshape(agent.patch, agent.patch), cmap="gray", vmin=0)
+            ax.imshow(agent.T[i][: agent.patch ** 2].reshape(agent.patch, agent.patch), cmap="gray", vmin=0)
             if purity is not None and not np.isnan(purity[i]):
                 ax.set_title(f"{purity[i]:.0%}", fontsize=7,
                              color="green" if purity[i] > 0.7 else

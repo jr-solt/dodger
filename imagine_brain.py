@@ -268,7 +268,7 @@ def save_outcome_maps(agent, path):
     pick = np.r_[order[:10], order[-10:]]
     fig, axes = plt.subplots(2, 10, figsize=(12, 3.2))
     for ax, i in zip(axes.ravel(), pick):
-        ax.imshow(agent.T[i].reshape(agent.patch, agent.patch), cmap="gray", vmin=0)
+        ax.imshow(agent.T[i][: agent.patch ** 2].reshape(agent.patch, agent.patch), cmap="gray", vmin=0)
         ax.set_title(f"{net[i]:+.2f}", fontsize=8, color="red" if net[i] < 0 else "green")
         ax.axis("off")
     fig.suptitle("Patch types most linked to pain (top) and reward (bottom)")
