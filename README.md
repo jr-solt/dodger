@@ -69,12 +69,18 @@ Likely reasons / things to try:
   not just reconstruction-relevant.
 - Gate the reflex by a learned "is it food?" signal instead of adding fixed logits.
 
-### Longer credit assignment doesn't help (learn only, no reflex)
+### Changing credit assignment doesn't help (learn only, no reflex)
 
 `--gamma` / `--trace-decay` sweep, 100k steps; horizon ≈ 1/(1−γλ):
 
 | γ | λ | Horizon | Foe hit | Food caught | Score |
 |---|---|---|---|---|---|
+| 0.95 | 0.00 | ~1 | 13% | 12% | −0.02 |
+| 0.50 | 0.00 | ~1 | 25% | 27% | +0.02 |
+| 0.70 | 0.30 | ~1.3 | 25% | 25% | −0.00 |
+| 0.80 | 0.50 | ~1.7 | 17% | 19% | +0.02 |
+| 0.90 | 0.50 | ~2 | 38% | 40% | +0.02 |
+| 0.90 | 0.80 | ~3.6 | 30% | 30% | +0.00 |
 | 0.95 | 0.80 | ~4 | 53% | 60% | +0.07 |
 | 0.95 | 0.95 | ~10 | 68% | 73% | +0.05 |
 | 0.98 | 0.90 | ~8 | 46% | 49% | +0.04 |
@@ -82,8 +88,9 @@ Likely reasons / things to try:
 | 0.99 | 0.95 | ~17 | 63% | 65% | +0.02 |
 | 0.99 | 0.98 | ~30 | 72% | 73% | +0.01 |
 
-Longer horizons make the agent chase balls harder (both rates rise) but not
-discriminate: scores sit within noise (~±0.05) of zero. The bottleneck is the
+γ/λ mostly sets an approach-vs-avoid bias: short horizons make the agent avoid
+*all* balls (both rates fall to 12–25%), long ones make it chase all balls (both
+rise to ~70%). It never discriminates: every score sits within noise (~±0.05) of zero. The bottleneck is the
 representation, not credit assignment: next try reward-modulated cortex learning.
 
 ## Known limits / next experiments
