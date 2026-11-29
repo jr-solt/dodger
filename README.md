@@ -133,6 +133,54 @@ What I found while tuning:
 - Motor nodes fire mostly from noise; pixel input reaches them on only 1 of 4 ticks.
 - Dodge has pain but no reward, so the network only learns what *not* to do.
 
+## Opacity brain (`opacity_brain.py`, `--brain opacity`)
+
+Short-term memory = fading node opacity; long-term memory = links formed by snapshots.
+
+- **Nodes:** 512 sensory, 5 motor, 10 reward, 10 pain.
+- **Short-term:** a node that fires goes to opacity 1; all opacities fade ×0.95 per tick
+  (4 ticks per frame).
+- **Recall (long → short):** a firing node raises the opacity of linked nodes by the
+  link strength. A node pushed over 0.5 fires too (cascade).
+- **Long-term:** when reward nodes fire, snapshot the opacities; each link moves toward
+  them, `W_ij += η·a_j·(a_i − W_ij)`. Pain does the same with target `−a_i`, only on
+  links into motor nodes.
+- **Reward on dodge:** relief, i.e. reward nodes fire when a ball passes without hitting
+  (`--relief`, on by default for this brain).
+- **Move:** the motor node that recall brightened most this frame; if none, babble a
+  random move. The chosen move's node fires, so it's in the next snapshot.
+
+```bash
+python train.py --brain opacity --compare --steps 100000 --window 5000
+```
+
+Dodge results (100k steps, seed 0, mean of last 5 windows; `results/opacity_dodge/`):
+
+| Condition | Hit rate |
+|---|---|
+| random | 40% |
+| learn | 14% |
+| reflex only | 5% |
+| learn + reflex | 9% |
+
+Learning works: 40% → ~15% after ~30k steps, better than the spiking matrix brain
+(33%) and close to the old backprop-free brain (10%). Frozen after training (no
+learning, no exploration) it still gets 20%, versus 49% for random left/right jitter,
+so it really reacts to the ball. Seed 1 only started learning at ~95k steps, so it is
+not reliable yet.
+
+Fixes it needed:
+- Additive snapshots (`a_i·a_j`) saturated every link at the max. Bounded snapshots fixed it.
+- Choosing the brightest motor node just repeated the last move (still at opacity ~0.8),
+  so the move is now chosen by what recall *adds* this frame.
+- A node only fires from recall when recall pushes it over the threshold; otherwise any
+  pixel the ball once touched kept re-firing forever.
+- Recall into sensory nodes floods the eye with remembered pixels, and snapshots then
+  link everything to everything. Off by default (`recall_into_senses`).
+
+Open issues: the recall cascade never actually fires on dodge (motor drive stays
+under 0.5), and learning on top of the reflex is still worse than the reflex alone.
+
 ## Known limits / next experiments
 
 - The reflex is too good on `dodge`. `forage` fixes that (see above); other options:

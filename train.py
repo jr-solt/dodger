@@ -17,6 +17,7 @@ import numpy as np
 
 from brain import Agent, RandomAgent
 from matrix_brain import MatrixAgent, save_motor_maps
+from opacity_brain import OpacityAgent, save_opacity_maps
 from world import BallWorld
 
 MODES = ["random", "reflex", "learn", "learn+reflex"]
@@ -25,6 +26,9 @@ MODES = ["random", "reflex", "learn", "learn+reflex"]
 def make_agent(mode, seed, reflex_strength, brain="old", **kw):
     if mode == "random":
         return RandomAgent(seed=seed)
+    if brain == "opacity":
+        return OpacityAgent(reflex=1.0 if "reflex" in mode else 0.0,
+                            learn="learn" in mode, seed=seed)
     if brain == "matrix":
         return MatrixAgent(reflex=1.0 if "reflex" in mode else 0.0,
                            learn="learn" in mode, seed=seed)
@@ -41,7 +45,7 @@ TASKS = {"dodge": dict(food_frac=0.0), "forage": dict(food_frac=0.5)}
 
 
 def run(mode, steps, seed, window, reflex_strength, gif_path=None, gif_last=400,
-        task="dodge", agent_kw=None):
+        task="dodge", agent_kw=None, relief=False):
     world = BallWorld(seed=seed, **TASKS[task])
     forage = TASKS[task]["food_frac"] > 0
     agent = make_agent(mode, seed, reflex_strength, **(agent_kw or {}))
@@ -52,6 +56,8 @@ def run(mode, steps, seed, window, reflex_strength, gif_path=None, gif_last=400,
     for t in range(1, steps + 1):
         a = agent.act(frame, reward)
         frame, reward, info = world.step(a)
+        if relief:                      # a foe that passes without hitting = reward
+            reward += info["arrived"] - info["hits"]
         hits_w += info["hits"]
         arrived_w += info["arrived"]
         eaten_w += info["eaten"]
@@ -124,7 +130,9 @@ def main():
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--window", type=int, default=2000)
     p.add_argument("--reflex", type=float, default=2.0, help="innate reflex strength")
-    p.add_argument("--brain", choices=["old", "matrix"], default="old")
+    p.add_argument("--brain", choices=["old", "matrix", "opacity"], default="old")
+    p.add_argument("--relief", action="store_true",
+                   help="reward when a foe passes without hitting (default on for opacity)")
     p.add_argument("--modes", nargs="+", choices=MODES, help="subset for --compare")
     p.add_argument("--gamma", type=float, default=0.95, help="reward discount")
     p.add_argument("--trace-decay", type=float, default=0.8,
@@ -140,17 +148,22 @@ def main():
 
     modes = (args.modes or MODES) if args.compare else [args.mode]
     agent_kw = dict(gamma=args.gamma, trace_decay=args.trace_decay)
-    if args.brain == "matrix":
-        agent_kw = dict(brain="matrix")
+    if args.brain in ("matrix", "opacity"):
+        agent_kw = dict(brain=args.brain)
+    relief = args.relief or args.brain == "opacity"
     curves = {}
     for m in modes:
         tag = m.replace("+", "_")
         gif = os.path.join(args.out, f"view_{tag}.gif") if args.gif else None
         curve, agent = run(m, args.steps, args.seed, args.window, args.reflex, gif,
-                           task=args.task, agent_kw=agent_kw)
+                           task=args.task, agent_kw=agent_kw, relief=relief)
         curves[m] = curve
         with open(os.path.join(args.out, f"curve_{tag}.csv"), "w", newline="") as fh:
             csv.writer(fh).writerows([("step", "hit_rate", "food_rate"), *curve])
+        if isinstance(agent, OpacityAgent) and agent.learn_on:
+            save_opacity_maps(agent, os.path.join(args.out, f"motor_{tag}.png"))
+            print(f"  babbled {agent.n_babble / agent.n_steps:.0%} of steps, "
+                  f"recall firings/step {agent.n_recall / agent.n_steps:.1f}")
         if isinstance(agent, MatrixAgent):
             save_motor_maps(agent, os.path.join(args.out, f"motor_{tag}.png"))
         if hasattr(agent, "cortex") and agent.learn_on:
