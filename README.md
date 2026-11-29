@@ -249,6 +249,28 @@ Dodge (old settings: lights from 0.5, fade 0.8, cap 5000, with relief): 40% → 
 Open issues: node count grows without limit (every 2–3-ball scene is a new pattern);
 strong avoid bias on forage.
 
+## Patch brain (`patch_brain.py`, `--brain patch`)
+
+Optic lobe → central brain.
+
+- **Patch nodes:** 5×5 patches of the 32×32 frame (every 2 px). Patch types grow by novelty
+  (new type if no match ≥0.6) and are shared by every position. ~195 types.
+- **Feature nodes:** (patch type, 4×4 region) with fading opacity.
+- `--patch-mode direct`: feature nodes → motor links. `--patch-mode scene`: scene nodes
+  grown from the feature-opacity pattern → motor links.
+
+**Perception works** (`results/patch/patch_types.png`, `python results/patch/patch_diag.py`
+from the repo root): with no reward, it grows hole and ring-arc types that fire
+95–100% on food, and solid-fill types that fire mostly on foes (24–30% food; rings
+have solid parts too, so these can't be pure).
+
+**Acting fails so far** (forage, 100k steps):
+- Direct: locks onto one move (96% "up"), gets pinned at the arena edge, ~88% of
+  everything hits. Only the chosen move ever gets credit, so the first move to get
+  ahead keeps winning. More exploration (20%) just locks onto another move;
+  centred credit (`centered=True`) doesn't help.
+- Scene: ≈ random at 50k steps and slow (~25 ms/step); stopped.
+
 ## Known limits / next experiments
 
 - The reflex is too good on `dodge`. `forage` fixes that (see above); other options:
