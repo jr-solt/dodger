@@ -1,0 +1,250 @@
+# Findings
+
+A record of everything tried so far: eight brains, all learning with local rules only
+(no backpropagation), on two tasks. Numbers are from single runs unless seeds are given;
+treat differences under ~0.05 as noise.
+
+## Setup
+
+**World** (`world.py`): a camera at z=0 that can slide in x/y (5 moves: stay, left,
+right, up, down). Balls spawn at z=15 aimed at the camera (plus noise) and fly toward
+it. The camera sees a 32×32 black-and-white image.
+
+**Tasks**
+- **Dodge:** every ball is a foe. Hit = pain. Metric: hit rate (random ≈ 40%).
+- **Forage** (`--task forage`): half the balls are foes (solid disks, −1 on hit), half
+  are food (hollow rings, +1 on catch). Metric: **score = food catch rate − foe hit
+  rate** (random ≈ 0). Rings and disks look identical when far away (1–2 px) and only
+  become distinguishable within ~10 frames of impact.
+
+**Conditions:** `random`, `reflex` (innate looming escape, no learning), `learn`,
+`learn+reflex`. The reflex alone is near-perfect on dodge (3–6% hits) but useless on
+forage, because it flees food too. That is why forage was introduced.
+
+## Summary
+
+### Forage (100k steps, end of run)
+
+| Brain | Foe hit | Food caught | Score | Tells food from foe? |
+|---|---|---|---|---|
+| random | 41% | 39% | −0.01 | no |
+| reflex only | 4–6% | 3–6% | ≈ 0 | no |
+| `old`: cortex + actor-critic | 53% | 60% | +0.07 | no (approaches everything) |
+| `opacity`: fading opacity + snapshots | 16–63% | 15–62% | ≈ 0 | no (all-avoid or all-approach) |
+| `grow`: novelty-grown scene nodes | 16% | 27% | +0.12 (seed 1: +0.05) | weakly, mostly by avoiding |
+| `patch`: shared patch types → moves | 88% | 88% | ≈ 0 | no (locks onto one move) |
+| `imagine`, built-in shift | 52% | 80% | +0.28 | no (foe hits above random) |
+| `imagine`, learned shift | 57–67% | 89–92% | +0.22 to +0.35 | no (foe hits above random) |
+| **`object`** + learned shift + shared error | **25%** | **40%** | **+0.14** | **yes, both seeds** |
+| `habit` (object brain + habits) | 26–34% | 43–49% | +0.15 to +0.17 | yes |
+
+The highest score (+0.35) comes from "approach every ball", which catches most food
+but walks into foes more than random does. The object brain is the first that really
+discriminates: foe hits well below random, food at random level.
+
+### Dodge (100k steps unless noted)
+
+| Brain | Hit rate |
+|---|---|
+| random | 40% |
+| reflex only | 3–6% |
+| `old` (60k steps) | 10% |
+| `matrix`: spiking network + modulated STDP | 33% |
+| `opacity` | 14% |
+| `grow` (earlier settings) | 19% |
+| `imagine`, built-in shift | 14% (8–12% with `eta=0.02`) |
+| `imagine`, learned shift | 13% (8% at 40–60k steps) |
+
+## Key lessons
+
+1. **Recognition needs a hierarchy of shared parts.** Raw pixels, or whole-scene
+   patterns, can't separate a ring from a disk at the same spot: they share most
+   pixels, and every multi-ball scene is a new pattern. What worked: 5×5 patch types
+   shared across positions, then object types grown from local patch-type
+   combinations. Patch types reach ~70% food/foe purity and object types 85–88%,
+   with no reward at all.
+2. **"Repeat what you just did when reward comes" locks in.** Every brain that credited
+   the most recent move (old actor, matrix, opacity, grow, patch-direct) drifted into
+   one blanket behaviour: avoid all, approach all, or one fixed move. Separating
+   *what is it* (features → reward/pain links, independent of the move) from *what to
+   do* (imagine each move, pick the best) removed lock-in completely.
+3. **Feature links need a shared error.** When each feature learns its outcome on its
+   own, features common to food and foe (edges) all learn "reward" and outvote the few
+   that tell them apart: a foe straight ahead was valued +0.65. One prediction from
+   the whole lit pattern, corrected by one broadcast error (Rescorla–Wagner), moves
+   credit onto the distinguishing features. Combined with object nodes, it made a
+   close foe negative and a close food positive.
+4. **How a move shifts the view can be learned locally, and depth comes for free.**
+   Co-firing ("type k at p, then at p+d after move m") learned the right direction for
+   every move. Close-ball patches learned twice the shift of far ones (0.84 vs 0.41
+   cells/frame) without being told about depth.
+5. **Bounded, sparse memory updates.** Several failures were runaway memories:
+   additive snapshots saturating every link, recalled pixels flooding the eye, nodes
+   drifting into mixtures at the cap. Bounded updates (move toward a target), sharp
+   recognition thresholds and "only true matches adapt" fixed them.
+6. **Longer credit assignment isn't the fix.** On the old brain, γ/λ only set a global
+   approach-vs-avoid bias; no setting produced discrimination.
+7. **Learning first, then acting, helped only once acting was right.** A perception-only
+   phase made little difference in the grow brain, but in the imagination brains
+   outcome links and the shift could already learn while watching.
+8. **The world isn't the bottleneck.** Slower balls or faster movement raised food
+   catching but not foe avoidance; the foe problem was in the value (lesson 3).
+
+## Details by brain
+
+### 1. Old brain: cortex + actor-critic (`brain.py`)
+
+| Part | What it does | Learning rule |
+|---|---|---|
+| Retina | Downsample to 16×16, add ON/OFF change channels | fixed |
+| Cortex | 128 sparse units reconstruct the retina (predictive coding) | error × activity |
+| World model | Predicts next cortex state from state + own action | delta rule |
+| Critic | Predicts upcoming pain; its surprise = "dopamine" | TD with eligibility traces |
+| Actor | Picks one of 5 moves | pre × post tag, made permanent by dopamine |
+| Reflex | Optional innate looming escape | hardwired |
+
+- **Dodge (60k steps):** 43% → ~10%. Cortex features self-organise into position- and
+  direction-tuned ball detectors. Divisive normalisation of the cortex output was
+  required, or the critic blew up.
+- **Forage:** 53% foe / 60% food (+0.07, noisy). It learns "approach balls".
+- **γ/λ sweep** (12 settings, credit horizon ~1 to ~30 frames): short horizons avoid
+  all balls (12–25% both), long ones chase all (~70% both). Every score is within
+  ±0.05 of zero.
+
+### 2. Node-matrix brain: spiking network (`matrix_brain.py`)
+
+512 sensory, 256 recurrent hidden, 5 motor, 10 reward and 10 pain nodes. Each frame fires
+the sensory nodes once, then the network runs 4 ticks. Learning is reward-modulated
+STDP: pre→post firing leaves a fading tag, which reward-node firing strengthens and
+pain-node firing weakens.
+
+- **Dodge:** learn 33%, reflex 6%, learn + reflex 10% (worse than the reflex alone).
+- Without centred tags (post firing minus its target rate), pain could only weaken
+  links and threshold adaptation cancelled it: no learning at all.
+- Motor nodes fired mostly from noise; pixel input reached them on 1 of 4 ticks.
+
+### 3. Opacity brain (`opacity_brain.py`)
+
+Fading node opacity = short-term memory. Links formed by snapshots at reward/pain =
+long-term memory. A firing node raises its linked nodes' opacity (recall).
+
+- **Dodge:** 40% → 14%. Frozen after training it still gets 20%, vs 49% for random
+  left/right jitter, so it reacts to the ball.
+- **Forage:** no discrimination. With relief reward (a ball passing counts as reward)
+  it avoids everything; without, it approaches everything. Innate solid/hollow
+  detector cells barely helped.
+- **Fixes it needed:**
+  - Bounded snapshots, because additive ones saturated every link.
+  - Choose the move by what recall *adds*; the last move's lingering opacity otherwise
+    repeated it forever.
+  - A node fires from recall only when recall pushes it over the threshold.
+  - No recall into sensory nodes, which flooded the eye.
+
+### 4. Growing brain (`grow_brain.py`)
+
+Starts with only motor, reward and pain nodes and grows pattern nodes by novelty
+(whole-scene patterns: brightness + motion trace). Each node's opacity = similarity to
+the current input. A perception-only phase comes first.
+
+- **Perception alone:** the best-matching node is purely food or purely foe 84–89% of
+  the time (chance 50%).
+- **Forage:** +0.12 (seed 1: +0.05). First brain to discriminate at all, and the first
+  time learning on top of the reflex beat the reflex alone. Still mostly avoiding.
+- **What mattered:**
+  - Sharp recognition, lighting from 0.8 similarity, since a ring vs a disk is ~0.85.
+  - Faster node fading.
+  - Only true matches adapt once the node cap is reached.
+- **Problem:** unbounded growth. Every 2–3-ball scene is a new pattern (10k cap hit).
+
+### 5. Patch brain (`patch_brain.py`)
+
+5×5 patch types of the 32×32 frame, grown by novelty and shared across positions (~195
+types). Feature nodes = (patch type, region).
+
+- **Perception works:** hole and ring-arc types fire 95–100% on food, solid fills
+  70–76% on foes.
+- **Acting fails:**
+  - Direct feature → move links lock onto one move (96% "up"), pinned at the arena
+    edge with 88% hits.
+  - A scene-node layer on top was ≈ random and slow.
+
+### 6. Imagination brain (`imagine_brain.py`, `ImagineAgent`)
+
+Recognise → predict reward/pain → imagine moves → act.
+
+- **Outcome links:** each (patch type, position) feature predicts reward and pain,
+  learned every frame from what really happened, weighted by its fading opacity. Faded
+  earlier features learn to predict what follows. No link depends on the move made.
+- **Imagination:** for each move, shift the opacity map 4 frames ahead and score
+  predicted reward − pain. Imagined views never grow nodes or change links.
+
+**Built-in shift:**
+- **Forage:** +0.28 (52% foe / 80% food). It peaks at +0.35–0.45 right after the
+  watching phase, then foe hits creep above random.
+- **Dodge:** 14%.
+
+**World variants** (same brain): slower balls +0.40, faster moves +0.35, 64×64 eye +0.08
+(patch settings not rescaled). Food catching improves with more time, but foe hits stay
+above random in every world.
+
+**Learned shift** (`--shift learned`):
+- **What it learned:** each move learns a displacement kernel per patch type from
+  co-firing (left/right ±0.55 columns, up/down ±0.54 rows, stay ≈ 0). It's
+  depth-aware: close-ball patches shift 0.84 cells/frame, far ones 0.41.
+- **Speed:** imagination uses FFT-precomputed lookahead maps (2 ms/step, exact).
+- **Forage:** +0.35 / +0.22 (2 seeds).
+- **Dodge:** 13% (8% at 40–60k steps).
+
+**Probe:** a single foe straight ahead was valued *positive* at every distance (close:
+foe +0.65, food +1.81). This led to the shared error (lesson 3). Shared error on patch
+features alone was mixed: seed 1 discriminated (9% foe / 19–27% food), seed 0 didn't.
+
+### 7. Object brain (`ObjectAgent`)
+
+A second grown layer ("patch of patches"): the patch types lit in a 14×14 px window
+form a vector, and object types grow from these by novelty (cap 300, shared across
+positions, starting after 5k steps). Outcome links and the learned shift work on
+(object type, position).
+
+- **Perception:** 85–88% purity, vs 70% for patch types.
+- **Forage** (learned shift + shared error): learn 25% foe / 40% food (+0.14); learn +
+  reflex +0.09. Both seeds discriminate (26–28% foe / 41% food).
+- **Independent links instead of shared error:** back to approaching everything (58–64% foe).
+- **Probe:** close food +0.15 (stays to catch it), close foe −0.03 (moves away). Far
+  away both ≈ 0, which is honest, since they look the same.
+
+### 8. Habits (`HabitAgent`)
+
+Shortcuts of the form "this salient object here → this move", on top of the object brain.
+
+- **Key:** the lit object with the strongest predicted reward or pain, as (object type,
+  4×4 region).
+- **Forming:** a clear imagined decision (or a habit move) waits up to 6 frames:
+  - pain → vote −1
+  - reward → +1
+  - nothing bad → +0.25
+
+  Votes come only from real outcomes.
+- **Using:** ≥3 votes and twice the runner-up → act without imagining.
+- **Whole-scene keys failed:** scenes almost never repeat (median best match 0.36), so
+  no habit ever collected votes.
+- **Forage:**
+  - Habits grow to ~22–23% of decisions with about the same score (+0.15 to +0.17).
+  - Frozen with imagination off, habits alone score +0.07 to +0.11, so they absorbed
+    some of the discrimination.
+  - Little time saved, since imagination is already cheap.
+
+## Open problems / next steps
+
+- **Commit to food earlier.** The object brain values far balls at ≈ 0 and only acts
+  when very close, so it catches no more food than random. It needs to learn that a
+  far ball later revealed as food was worth approaching (or keep track of an object
+  across frames).
+- **Multi-step shift.** The learned kernel is one frame applied 4 times. It ignores
+  type changes as balls grow, and the balls' own approach.
+- **More seeds.** Most comparisons rest on 1–2 seeds.
+- **64×64 eye with rescaled patches**, to test whether earlier recognition helps.
+- **Reflex gating:** let a learned "is it food?" signal switch the reflex off, so
+  instinct and learning stop fighting.
+- **LEXICON.md** (on `main`) applies the same fading-trace idea to next-word prediction;
+  not started.
