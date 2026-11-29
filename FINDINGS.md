@@ -344,13 +344,25 @@ DrQ −8.5, SPR −5.9, SimPLe +12.8, EfficientZero +20.1; human 14.6.
   move and cover far more cells than the 1-px ball. Removing them helped a little:
   longer rallies (83 vs ~120 games in 100k steps), −19.6.
 - **The information is there:** a hand-coded tracker scores +10 on the same frames.
-  The limit is the brain: the 1-px ball is a weak signal, a single frame shows no
-  ball direction, and 4-frame imagination is short next to a ~30-frame crossing.
+- **Motion channel and longer imagination** (`--motion`: patches also see pixels that
+  just turned on/off; `--horizon 16`): all −21.0 (imagine and object brains).
+- **Diagnosis** (imagine brain, ego view, no walls, 60k steps):
+  - The value map is right: a ball reaching our edge above or below the paddle is
+    pain (−0.2 to −0.7); level with the paddle ≈ 0.
+  - Mid-court values are flat (+0.01 to +0.06, whatever the row), so the decision only
+    becomes clear in the last ~3 steps, too late to reach the ball.
+  - Imagination can't bring the ball forward: the ball moves ~0.8 px/step, less than
+    the 2-px patch stride, so step to step it changes *type* in the same cell instead
+    of moving to a new cell. The learned shift (same type, new position) therefore
+    learns zero sideways drift for every ball type, with or without motion.
+  - Decisions lean the right way but weakly: ball below → down 77%; ball above → up
+    only 27% (stay 60%).
 
 ## Open problems / next steps
 
-- **Pong:** a more visible ball (bigger eye or a motion channel), ball direction as a
-  feature, longer imagination. More seeds before quoting a number.
+- **Pong:** the shift must model slow sub-cell motion: type → type transitions
+  (K[move, type, type′, d]), or stride-1 positions with a motion-aware type. Mid-court
+  value also needs a longer chain (γ ≈ 0.97). More seeds before quoting a number.
 
 - **Earlier commitment.** Food is valued from z ≈ 5 onward, not from 8–14 (at z ≥ 11
   a ring is under 1.5 px and looks like a disk, so that part is the eye's limit).
