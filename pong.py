@@ -34,8 +34,8 @@ PADDLE = np.array([92, 186, 92])   # our paddle (right side)
 
 
 class PongWorld:
-    def __init__(self, seed=0, ego=False):
-        self.ego, self.paddle_y = ego, 115.0
+    def __init__(self, seed=0, ego=False, walls=True):
+        self.ego, self.walls, self.paddle_y = ego, walls, 115.0
         import gymnasium as gym
         import ale_py
         gym.register_envs(ale_py)
@@ -54,6 +54,8 @@ class PongWorld:
         if ys.size:
             self.paddle_y = 34 + ys.mean()
         m = np.any(obs[24:210] != BG, axis=2)            # playfield + walls
+        if not self.walls:
+            m[:10] = m[170:] = False
         canvas = np.zeros((320, 160), bool)
         top = int(round(160 - (self.paddle_y - 24)))     # paddle centre -> row 160
         lo, hi = max(top, 0), min(top + m.shape[0], 320)
@@ -78,8 +80,8 @@ class PongWorld:
         return frame, float(r), {"done": done}
 
 
-def run(agent, steps, seed, log_every=5000, ego=False):
-    world = PongWorld(seed, ego)
+def run(agent, steps, seed, log_every=5000, ego=False, walls=True):
+    world = PongWorld(seed, ego, walls)
     frame, reward = world.reset(), 0.0
     t0 = time.time()
     for t in range(1, steps + 1):
@@ -111,6 +113,7 @@ def main():
     p.add_argument("--delay", type=int, default=1)
     p.add_argument("--pretrain", type=int, default=20000)
     p.add_argument("--ego", action="store_true", help="view centred on our paddle")
+    p.add_argument("--no-walls", action="store_true", help="ego view without the walls")
     p.add_argument("--out", default="results/pong")
     a = p.parse_args()
 
@@ -123,8 +126,8 @@ def main():
                     pretrain=a.pretrain, seed=a.seed)
         tag = f"{a.brain}_c{a.chain}_d{a.delay}"
     if a.ego:
-        tag += "_ego"
-    eps = run(agent, a.steps, a.seed, ego=a.ego)
+        tag += "_ego" + ("_nowalls" if a.no_walls else "")
+    eps = run(agent, a.steps, a.seed, ego=a.ego, walls=not a.no_walls)
     os.makedirs(a.out, exist_ok=True)
     with open(os.path.join(a.out, f"games_{tag}_s{a.seed}.csv"), "w", newline="") as fh:
         csv.writer(fh).writerows([("game", "return"), *enumerate(eps)])
