@@ -27,13 +27,13 @@ MODES = ["random", "reflex", "learn", "learn+reflex"]
 
 
 def make_agent(mode, seed, reflex_strength, brain="old", pretrain=20000,
-               patch_mode="direct", shift="builtin", shared_error=False, **kw):
+               patch_mode="direct", shift="builtin", shared_error=False, chain=0.0, **kw):
     if mode == "random":
         return RandomAgent(seed=seed)
     if brain in ("imagine", "object", "habit"):
         cls = {"imagine": ImagineAgent, "object": ObjectAgent, "habit": HabitAgent}[brain]
         return cls(reflex=1.0 if "reflex" in mode else 0.0, shift_mode=shift,
-                   shared_error=shared_error, learn="learn" in mode,
+                   shared_error=shared_error, chain=chain, learn="learn" in mode,
                    pretrain=pretrain, seed=seed)
     if brain == "patch":
         return PatchAgent(reflex=1.0 if "reflex" in mode else 0.0, mode=patch_mode,
@@ -154,6 +154,8 @@ def main():
                    help="imagine brain: how a move shifts the view")
     p.add_argument("--shared-error", action="store_true",
                    help="imagine/object brain: outcome links learn from one shared error")
+    p.add_argument("--chain", type=float, default=0.0,
+                   help="imagine/object/habit: chained value discount (0 = off)")
     p.add_argument("--pretrain", type=int, default=20000,
                    help="grow brain: steps of watching only (random moves, no links)")
     p.add_argument("--modes", nargs="+", choices=MODES, help="subset for --compare")
@@ -180,6 +182,7 @@ def main():
     if args.brain in ("imagine", "object", "habit"):
         agent_kw["shift"] = args.shift
         agent_kw["shared_error"] = args.shared_error
+        agent_kw["chain"] = args.chain
     relief = (args.relief or args.brain == "opacity") and not args.no_relief
     curves = {}
     for m in modes:

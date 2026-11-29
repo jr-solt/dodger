@@ -16,6 +16,9 @@ lit pattern makes one prediction, and every lit feature is corrected by the same
 broadcast error (Rescorla-Wagner). Features shared by food and foe then can't
 explain both outcomes, so the credit moves to the features that tell them apart.
 
+Chained value (`chain`, 0 = off): outcome links also learn from the next
+frame's own prediction (local TD), so value reaches balls that are still far.
+
 Imagination: for each move, slide the feature-opacity map the way repeating
 that move for `horizon` frames would slide the view (built in: `shift` grid
 cells per frame; moving left slides the view right). Score = predicted reward
@@ -44,7 +47,7 @@ class ImagineAgent(PatchAgent):
     def __init__(self, horizon=4, shift=1, feat_decay=0.6, eta=0.005,
                  explore=0.05, pretrain=20000, learn=True, reflex=0.0, seed=0,
                  shift_mode="builtin", reach=4, shift_lr=0.01, refresh=100,
-                 shared_error=False, rw_lr=0.05,
+                 shared_error=False, rw_lr=0.05, chain=0.0,
                  **patch_kw):
         super().__init__(mode="direct", feat_decay=feat_decay, explore=explore,
                          pretrain=pretrain, learn=learn, reflex=reflex, seed=seed,
@@ -55,7 +58,7 @@ class ImagineAgent(PatchAgent):
         self.w_pain = np.zeros((M, g, g))
         self.w_rew = np.zeros((M, g, g))
         self.horizon, self.shift, self.eta_o = horizon, shift, eta
-        self.shared_error, self.rw_lr = shared_error, rw_lr
+        self.shared_error, self.rw_lr, self.chain = shared_error, rw_lr, chain
         self.last_scores = np.zeros(self.n_mot)
         # learned shift: K[move, type, d] ~ P(type lit at p+d next frame | lit at p, move)
         self.shift_mode, self.shift_lr, self.refresh = shift_mode, shift_lr, refresh
@@ -152,25 +155,12 @@ class ImagineAgent(PatchAgent):
 
     def act(self, frame, reward):
         self.t += 1
-        # outcome links learn from what really happened (opacity-weighted delta rule)
-        if self.learn_on:
-            pain, rew = float(reward < 0) * abs(reward), float(reward > 0) * reward
-            n = self.n_feat_types()
-            F = self.F[:n]
-            if self.shared_error:
-                # one prediction from the whole lit pattern; every lit feature is
-                # corrected by the same broadcast error (Rescorla-Wagner / NLMS)
-                norm = (F * F).sum() + 1e-6
-                for w, out in ((self.w_pain, pain), (self.w_rew, rew)):
-                    err = out - (F * w[:n]).sum()
-                    w[:n] += self.rw_lr * err * F / norm
-            else:
-                self.w_pain[:n] += self.eta_o * F * (pain - self.w_pain[:n])
-                self.w_rew[:n] += self.eta_o * F * (rew - self.w_rew[:n])
-
+        F_old = self.F.copy() if self.learn_on else None
         B = self.feature_map(frame)
         self.F *= self.feat_decay
         np.maximum(self.F, B, out=self.F)
+        if self.learn_on:
+            self._learn_outcomes(F_old, reward)
         if self.shift_mode == "learned" and self.learn_on:
             self._learn_shift(B)
         self.B_prev = B
@@ -178,6 +168,32 @@ class ImagineAgent(PatchAgent):
         action = self.decide(frame)
         self.prev_action = action
         return action
+
+    def _learn_outcomes(self, F_old, reward):
+        """Last frame's opacity map learns to predict what happened.
+
+        Chained value (`chain > 0`): the target is what happened now plus `chain`
+        times what the current pattern predicts (local TD): "this leads to
+        something that leads to food". After a reward or pain event the chain is
+        cut (the ball that caused it is gone).
+        """
+        pain, rew = float(reward < 0) * abs(reward), float(reward > 0) * reward
+        n = self.n_feat_types()
+        F, F_now = F_old[:n], self.F[:n]
+        boot = self.chain if reward == 0 else 0.0
+        if self.shared_error:
+            # one prediction from the whole lit pattern; every lit feature is
+            # corrected by the same broadcast error (Rescorla-Wagner / NLMS)
+            norm = (F * F).sum() + 1e-6
+            for w, out in ((self.w_pain, pain), (self.w_rew, rew)):
+                target = out + (boot * (F_now * w[:n]).sum() if boot else 0.0)
+                err = target - (F * w[:n]).sum()
+                w[:n] += self.rw_lr * err * F / norm
+        else:
+            for w, out in ((self.w_pain, pain), (self.w_rew, rew)):
+                target = out + (boot * (F_now * w[:n]).sum() / max(F_now.sum(), 1e-6)
+                                if boot else 0.0)
+                w[:n] += self.eta_o * F * (target - w[:n])
 
     def decide(self, frame):
         forced = self._reflex_move(frame)
