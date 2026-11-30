@@ -60,7 +60,7 @@ class ImagineAgent(PatchAgent):
                  shift_mode="builtin", reach=4, shift_lr=0.01, refresh=100,
                  trans_reach=2, freeze_shift=False,
                  shared_error=False, rw_lr=0.05, chain=0.0, chain_mode="global",
-                 chain_win=5, delay=1, body=False, place_bins=0, body_value=True, body_lr=0.05,
+                 chain_win=5, delay=1, body=False, place_bins=0, body_value=False, body_lr=0.05,
                  **patch_kw):
         super().__init__(mode="direct", feat_decay=feat_decay, explore=explore,
                          pretrain=pretrain, learn=learn, reflex=reflex, seed=seed,
@@ -101,14 +101,17 @@ class ImagineAgent(PatchAgent):
             self.init_body(place_bins, body_lr, body_value)
 
     # --- body sense -------------------------------------------------------------
-    # Body nodes: wall touch (4 sides) + place (separate x and y population codes
-    # over the camera position). They join the visual features in the one shared
-    # value prediction, so "at the wall" can learn to predict pain like any sight.
-    # Body forward model (local LMS): Kb[m] predicts next body nodes from current
-    # ones after move m; Mw[m] predicts from touch whether move m will actually
-    # move the body (felt motion). Imagination uses both: a move into a wall is
-    # imagined as staying put, and the body's own future value is added.
-    def init_body(self, place_bins=0, body_lr=0.05, body_value=True):
+    # Body nodes: wall touch (4 sides), optionally + place (x and y population
+    # codes over the camera position, `place_bins`).
+    # Felt-motion model (local LMS): Mw[m] predicts from touch whether move m will
+    # actually move the body. Imagination uses it: a move into a wall is imagined
+    # as staying put (default; this is what helps).
+    # Optional `body_value`: body nodes join the visual features in the one shared
+    # value prediction, and a body forward model Kb[m] (LMS) carries their value
+    # into imagination. It hurts: always-on place nodes turn into "being here is
+    # good" (wherever food happened to be caught) and pull the agent to one spot;
+    # touch nodes take credit from vision. See FINDINGS section 14.
+    def init_body(self, place_bins=0, body_lr=0.05, body_value=False):
         self.place_bins, self.body_lr, self.body_value = place_bins, body_lr, body_value
         nb = 4 + 2 * place_bins
         self.bc = np.linspace(-1, 1, place_bins)

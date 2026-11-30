@@ -1,0 +1,17 @@
+[       learn] step   10000  hit rate 38.7%  (158/408)  food caught 35.3%  score -0.03     41s
+[       learn] step   20000  hit rate 46.2%  (195/422)  food caught 43.0%  score -0.03    121s
+[       learn] step   30000  hit rate 18.7%  (79/422)  food caught 88.1%  score +0.69    253s
+[       learn] step   40000  hit rate 22.1%  (92/416)  food caught 83.5%  score +0.61    395s
+[       learn] step   50000  hit rate 23.8%  (98/412)  food caught 85.5%  score +0.62    563s
+[       learn] step   60000  hit rate 27.0%  (110/407)  food caught 85.0%  score +0.58    709s
+[       learn] step   70000  hit rate 22.2%  (95/427)  food caught 85.0%  score +0.63    848s
+[       learn] step   80000  hit rate 27.8%  (121/435)  food caught 79.4%  score +0.52    989s
+[       learn] step   90000  hit rate 24.6%  (95/386)  food caught 83.4%  score +0.59   1129s
+[       learn] step  100000  hit rate 24.6%  (103/419)  food caught 85.5%  score +0.61   1271s
+wb pain-rew (touch L R U D, x bins, y bins): [ 0.015  0.003  0.009  0.011  0.035 -0.032 -0.082 -0.022  0.032  0.028
+ -0.014  0.034 -0.032 -0.098 -0.027  0.001 -0.     0.029]
+Mw: [[ 0.   -0.   -0.   -0.   -0.  ]
+ [-0.88  0.   -0.   -0.    1.  ]
+ [ 0.   -0.97  0.   -0.    1.  ]
+ [ 0.   -0.   -0.97  0.    1.  ]
+ [-0.    0.    0.   -0.98  1.  ]]

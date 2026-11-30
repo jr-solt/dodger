@@ -28,6 +28,7 @@ signals available at that connection (plus broadcast reward/pain signals).
 | `whole` | `imagine_brain.py` | `object` + whole-object nodes centred on each ball, for recall and completion (behaviour as `object`) | as `object` | — |
 | `object --chain 0.9` | `imagine_brain.py` | + chained value: each frame learns from the next frame's prediction (local TD) | +0.48 to +0.49 | — |
 | **`object --chain 0.9 --delay 3`** | `imagine_brain.py` | + outcomes linked to the view 3 frames earlier (close food looks like a foe) | **+0.74 to +0.76 (4 seeds), foe hits 9–11%** | — |
+| `whole ... --body` | `imagine_brain.py` | + body sense: wall touch and felt motion; moves into a wall are imagined as staying put | +0.75 to +0.78 (2 seeds), corner hits 27% → 12% | — |
 
 Reflex alone: 3–6% hits on dodge, ≈ 0 on forage. Scores are from 100k steps on 1–2
 seeds; see [FINDINGS.md](FINDINGS.md).
@@ -127,6 +128,7 @@ Useful flags:
 | `--shift transitions` | learn type k at p → type k′ at p+d per move (sees sub-cell motion, growing balls) |
 | `--motion` | patches also see pixels that just turned on/off (direction) |
 | `--horizon N` | frames imagined ahead (default 4) |
+| `--body` | body sense: wall touch + felt motion; blocked moves imagined as staying (`--body-value`, `--place-bins N`: body value, hurts) |
 | `--patch-mode {direct,scene}` | patch brain readout |
 | `--relief` / `--no-relief` | reward when a foe passes without hitting (default on for `opacity`) |
 | `--gamma`, `--trace-decay` | old brain credit assignment |
@@ -143,11 +145,12 @@ Outputs go to `results/` (or `results/<task>/`, or `--out`): `hit_rate.png`,
 | `pong.py` | Atari Pong adapter and runner (Atari 100k protocol) |
 | `train.py` | training loop, conditions, plots |
 | `brain.py`, `matrix_brain.py`, `opacity_brain.py`, `grow_brain.py`, `patch_brain.py`, `imagine_brain.py` | the brains (`imagine_brain.py` holds `ImagineAgent`, `ObjectAgent`, `HabitAgent`) |
-| `results/` | saved runs per brain and task; `results/patch/patch_diag.py` checks patch-type purity; `results/chain_forage/chain_probe.py` trains and probes value by distance; `results/recall/recall_demo.py` tests top-down recall |
+| `results/` | saved runs per brain and task; `results/patch/patch_diag.py` checks patch-type purity; `results/chain_forage/chain_probe.py` trains and probes value by distance; `results/recall/recall_demo.py` tests top-down recall; `results/body/wall_eval.py` splits hits by open / wall / corner; `results/video/forage_video.py` renders a forage video |
 | `FINDINGS.md` | everything tried, results, lessons, next steps |
 
 ## Next
 
+- Stay off walls (a strategy layer; body value is too noisy) and object permanence for balls that leave the view.
 - Commit to food earlier (valued from z ≈ 5 now); try the current best on dodge and with habits.
 - Pong: relation nodes ("object at offset d from my paddle"), or stabilise the egocentric learning; more seeds.
 - Multi-step learned shift, more seeds, 64×64 eye with rescaled patches.

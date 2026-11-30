@@ -165,7 +165,12 @@ def main():
     p.add_argument("--horizon", type=int, default=4, help="imagine/object/habit: frames imagined ahead")
     p.add_argument("--motion", action="store_true", help="imagine/object/habit: patches also see on/off pixels")
     p.add_argument("--body", action="store_true",
-                   help="imagine/object/whole/habit: body senses (wall touch, place, felt motion)")
+                   help="imagine/object/whole/habit: body senses (wall touch, felt motion); "
+                        "moves into a wall are imagined as staying put")
+    p.add_argument("--body-value", action="store_true",
+                   help="with --body: body nodes also predict reward/pain (hurts, see FINDINGS 14)")
+    p.add_argument("--place-bins", type=int, default=0,
+                   help="with --body: add a place code with this many bins per axis")
     p.add_argument("--pretrain", type=int, default=20000,
                    help="grow brain: steps of watching only (random moves, no links)")
     p.add_argument("--modes", nargs="+", choices=MODES, help="subset for --compare")
@@ -198,6 +203,9 @@ def main():
         agent_kw["horizon"] = args.horizon
         agent_kw["motion"] = args.motion
         agent_kw["body"] = args.body
+        if args.body:
+            agent_kw["body_value"] = args.body_value
+            agent_kw["place_bins"] = args.place_bins
     relief = (args.relief or args.brain == "opacity") and not args.no_relief
     curves = {}
     for m in modes:

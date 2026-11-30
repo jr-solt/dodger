@@ -529,7 +529,76 @@ nodes (section 12):
   food with foes once loosened. Pruning unused nodes only churned. Identity has to
   come from the parts, and shape from the centred frame.
 
+### 14. Body sense: walls (`--body`, `results/body/`)
+
+Watching the forage video showed hits near walls. The agent can't sense a wall:
+pushing into one does nothing and the view doesn't change, so imagination still
+expects the move to slide the view and plans dodges into the wall.
+
+- **What the world reports** (`BallWorld.body()`, not vision):
+  - wall touch on each side;
+  - felt motion (whether the last move moved the camera);
+  - the camera position.
+- **Felt-motion model** (local LMS): `Mw[m]` predicts from touch whether move m will
+  move the body. It learns the right thing quickly: at the left wall, "left" moves
+  with p ≈ 0.1 and other moves with p ≈ 1.
+- **Imagination:** move m's score becomes p·(imagined view after m) + (1−p)·(imagined
+  view after staying). A move into a wall is imagined as staying put.
+- **Body value** (optional, `--body-value`): body nodes join the visual features in
+  the one shared value prediction. A body forward model `Kb[m]` (LMS) carries their
+  value into imagination.
+
+Forage, `whole --chain 0.9 --delay 3`, 100k steps, mean of the last 5 training
+windows:
+
+| Body sense | Seed 0 | Seed 1 | Foe hits | Food |
+|---|---|---|---|---|
+| none | +0.74 | +0.75 | 9.4% | 84% |
+| **blocked moves imagined as staying (default `--body`)** | **+0.78** | **+0.75** | **6.3–7.3%** | 83–85% |
+| + touch value | +0.60 | +0.70 | 10–12% | 72–80% |
+| + touch + place value (7 bins per axis) | +0.53 | +0.61 | 25–32% | 84% |
+
+Where the hits happen, for the trained agents with learning on (2 agents × 2 test
+worlds × 10k steps; `wall_eval.py`, `wall_eval.jsonl`):
+
+| | Open | Against a wall | In a corner | Score |
+|---|---|---|---|---|
+| Time spent (both) | 61–70% | 26–33% | 3–6% | |
+| Foe hits, no body sense | 8.9% | 16.1% | 26.7% | +0.75 |
+| Foe hits, blocked moves imagined | 9.0% | 13.2% | 11.6% | +0.78 |
+
+- **Imagining blocked moves correctly** more than halves corner hits and cuts wall
+  hits by a fifth. It leaves the open field unchanged and adds about +0.03.
+- **It does not yet avoid walls:** time at walls is unchanged. "Stay off the walls"
+  is still not learned.
+- **Body value hurts.**
+  - Place nodes are always on, so the chained value turns them into "being here is
+    good", wherever food happened to be caught. That self-reinforces into a pull to
+    one spot: one seed spent 89% of its time against a wall.
+  - The place value also absorbs credit that vision should carry. With it removed
+    after training, food caught drops to about 61%.
+  - Touch-only value is milder but still costs 0.05–0.14. A real wall effect (hits 16%
+    vs 9%) is too small next to the noise of a value learned from rare outcomes.
+- **Hits are real.** All 1,002 touches checked arrived within the catch radius and were
+  in view (at least 20 px) in the last 4 frames. The first video drew balls too small
+  and removed the arriving ball on the flash frame (fixed in
+  `results/video/forage_video.py`).
+- **Hits from the side mostly aren't the eye's fault.** 46 of 47 foe hits were clearly
+  identifiable (centre in view, radius at least 3 px) on at least one frame with 4 or
+  more frames left to dodge (median 6 such frames).
+  - The failure is memory: a foe that slides out of view is forgotten within about 3
+    frames (feature opacity fades by 0.6 per frame). It then comes back as an
+    ambiguous edge.
+  - Object permanence would fix that.
+
 ## Open problems / next steps
+
+- **Strategy / walls:** the agent now imagines blocked moves correctly (section 14) but
+  doesn't learn to stay off walls. Value on body nodes is too noisy. Ideas: a slower
+  strategy layer that compares outcomes per context over long windows, or value on
+  touch learned only from the residual that vision can't explain.
+- **Object permanence:** keep a ball's identity (food or foe) tracked after it leaves
+  the view. Most side hits are foes seen clearly a few frames earlier, then forgotten.
 
 - **Pong:** learning is unstable in the egocentric view and absent in the normal view
   (see type transitions below). Ideas: relation nodes ("object at offset d from the
