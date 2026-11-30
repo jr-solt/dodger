@@ -56,6 +56,9 @@ deep-RL agents score −19.3 to +20.1; a hand-coded tracker on our frames scores
   transitions and motion: real but unstable learning. Moves agree with the tracker
   50–60% (random 33%), and one seed reached −13 over 5k steps before drifting back.
   Best end score −16 (one seed).
+- With graded pain and a small reward for returning the ball (`--graded
+  --return-reward 0.3`, shaping, disclosed): steady learning to hit the ball, returns
+  ~2.7× random and still rising at 100k steps, but almost no points won yet (−20).
 
 Details: [FINDINGS.md](FINDINGS.md#11-atari-pong-under-the-atari-100k-protocol-pongpy).
 

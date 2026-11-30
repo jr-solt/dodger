@@ -402,6 +402,20 @@ DrQ −8.5, SPR −5.9, SimPLe +12.8, EfficientZero +20.1; human 14.6.
     games ~1.8× as long as random (more returns), on both seeds. The return itself
     is still near random: we return more balls but still almost never score.
   - In the normal view it changed nothing: the paddle still parks.
+- **Return reward** (`--return-reward 0.3`, shaping): +0.3 whenever our paddle sends
+  the ball back, on top of graded outcomes.
+
+  | Graded + return reward | Last 10 games (s0 / s1) | Returns per 10k steps, last 10k (s0 / s1) |
+  |---|---|---|
+  | ego view, no walls, imagine brain | −20.0 / −20.3 | 85 / 85 (rising all run) |
+  | normal view, object brain | −21.0 / −21.0 | 0 / 6 |
+  | (random) | −20.7 | ~32 |
+
+  - Ego view: returns climb steadily to ~2.7× random by 100k steps on both seeds, and
+    are still rising, so the brain is learning to hit the ball. Points won don't follow
+    yet: scoring needs angled shots the opponent can't reach, and nothing rewards
+    those beyond the rare point itself.
+  - Normal view: after watching, the paddle parks and returns drop to ~0.
 
 ## Open problems / next steps
 
