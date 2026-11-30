@@ -102,10 +102,13 @@ class ImagineAgent(PatchAgent):
 
     # --- body sense -------------------------------------------------------------
     # Body nodes: wall touch (4 sides), optionally + place (x and y population
-    # codes over the camera position, `place_bins`).
-    # Felt-motion model (local LMS): Mw[m] predicts from touch whether move m will
-    # actually move the body. Imagination uses it: a move into a wall is imagined
-    # as staying put (default; this is what helps).
+    # codes over the camera position, `place_bins`). They are plain senses; nothing
+    # says what a wall does.
+    # Context-gated shift (emergent wall handling): the learned view shift is kept
+    # per context, i.e. per pattern of active body nodes, next to the context-free
+    # one (a new context starts as a copy of it). The same co-firing rule learns
+    # both. At the left wall, "move left" thus learns from vision alone that the
+    # view doesn't slide, and imagination uses the kernel of the current context.
     # Optional `body_value`: body nodes join the visual features in the one shared
     # value prediction, and a body forward model Kb[m] (LMS) carries their value
     # into imagination. It hurts: always-on place nodes turn into "being here is
@@ -119,9 +122,9 @@ class ImagineAgent(PatchAgent):
         self.b_hist = []
         self.wb_pain, self.wb_rew = np.zeros(nb), np.zeros(nb)
         self.Kb = np.tile(np.eye(nb), (self.n_mot, 1, 1))
-        self.Mw = np.zeros((self.n_mot, 5))
-        self.Mw[:, 4] = 1.0                            # prior: moves move
         self.b_prev = None
+        self.ctx = self.ctx_prev = ()
+        self.ctx_K, self.ctx_VK, self.ctx_seen = {}, {}, {}
 
     def encode_body(self, body):
         if self.place_bins == 0:
@@ -131,22 +134,26 @@ class ImagineAgent(PatchAgent):
         py = np.exp(-0.5 * ((body["pos"][1] - self.bc) / s) ** 2)
         return np.concatenate([body["touch"], px, py])
 
-    def _learn_body(self, b_now, moved):
+    def _context(self, b):
+        """Context = which (binary) body nodes are on."""
+        return tuple(int(i) for i in np.flatnonzero(b[:4] > 0.5))
+
+    def _ctx_kernel(self, key):
+        if key not in self.ctx_K:                      # new context: copy the general one
+            self.ctx_K[key] = self.K.copy()
+            self.ctx_seen[key] = 0
+        return self.ctx_K[key]
+
+    def _learn_body(self, b_now):
         if self.b_prev is None or self.prev_action is None:
             return
         m, b = self.prev_action, self.b_prev
         err = b_now - self.Kb[m] @ b
         self.Kb[m] += self.body_lr * np.outer(err, b) / (b @ b + 1e-6)
-        x = np.append(b[:4], 1.0)
-        self.Mw[m] += self.body_lr * (moved - self.Mw[m] @ x) * x / (x @ x)
 
     def body_scores(self, vis):
-        """Fold the body into imagined move scores."""
-        x = np.append(self.b[:4], 1.0)
-        p = np.clip(self.Mw @ x, 0, 1)                 # will move m actually move me?
-        s = p * vis + (1 - p) * vis[0]
-        if not self.body_value:
-            return s
+        """Add the body's own imagined future value to the move scores."""
+        s = vis.copy()
         vb = self.wb_rew - self.wb_pain
         for m in range(self.n_mot):
             bh = self.b
@@ -221,8 +228,13 @@ class ImagineAgent(PatchAgent):
         ov = np.empty((idx.size, len(self.D)))
         for j, (dr, dc) in enumerate(self.D):
             ov[:, j] = (self._slide(P, dr, dc) * C).sum(axis=(1, 2)) / cnt
-        K = self.K[self.prev_action]
-        K[idx] += self.shift_lr * (ov - K[idx])
+        kernels = [self.K]
+        if getattr(self, "_body_now", False):
+            kernels.append(self._ctx_kernel(self.ctx_prev))
+            self.ctx_seen[self.ctx_prev] += 1
+        for KK in kernels:
+            K = KK[self.prev_action]
+            K[idx] += self.shift_lr * (ov - K[idx])
 
     def _learn_trans(self, B):
         """Local co-firing across types: type k lit at p, then type k2 at p+d after
@@ -265,7 +277,7 @@ class ImagineAgent(PatchAgent):
                 V = Vn.reshape(n, g, g)
             self.VK[mv, :n] = V
 
-    def _refresh_lookahead(self):
+    def _refresh_lookahead(self, KK=None):
         """VK[m, k, p] = expected value at p after `horizon` frames of move m.
 
         = sum_d K^horizon[m, k, d] * value_k(p + d), via FFT. Kernels and outcome
@@ -278,9 +290,10 @@ class ImagineAgent(PatchAgent):
         V[:, :g, :g] = self.value(n)
         Vh = np.fft.rfft2(V)
         still = (np.abs(self.D).sum(1) == 0)
+        KK = self.K if KK is None else KK
         self.VK = np.zeros((self.n_mot, self.max_feat_types(), g, g))
         for mv in range(self.n_mot):
-            K = self.K[mv, :n]
+            K = KK[mv, :n]
             tot = K.sum(axis=1, keepdims=True)
             K = np.where(tot > 0, K / np.maximum(tot, 1e-12), still[None])  # unseen: stay put
             Kf = np.zeros((n, N, N))
@@ -289,6 +302,14 @@ class ImagineAgent(PatchAgent):
                                             s=(N, N))[:, :g, :g]
 
     def _imagine_learned(self):
+        if getattr(self, "_body_now", False) and self.shift_mode == "learned":
+            key = self.ctx                              # kernel of the current context
+            VK, t0 = self.ctx_VK.get(key, (None, -10 ** 9))
+            if VK is None or self.t - t0 >= self.refresh:
+                self._refresh_lookahead(self._ctx_kernel(key))
+                self.ctx_VK[key] = (self.VK, self.t)
+            n = self.n_feat_types()
+            return np.einsum("kij,mkij->m", self.F[:n], self.ctx_VK[key][0][:, :n])
         if self.VK is None or self.t % self.refresh == 0:
             if self.shift_mode == "transitions":
                 self._refresh_transitions()
@@ -310,8 +331,9 @@ class ImagineAgent(PatchAgent):
                 self.b_hist = (self.b_hist + [self.b.copy()])[-self.delay:]
         if body_on:
             self.b = self.encode_body(body)
-            if self.learn_on:
-                self._learn_body(self.b, body["moved"])
+            self.ctx = self._context(self.b)
+            if self.learn_on and self.body_value:
+                self._learn_body(self.b)
         B = self.feature_map(frame)
         self.F *= self.feat_decay
         np.maximum(self.F, B, out=self.F)
@@ -328,6 +350,7 @@ class ImagineAgent(PatchAgent):
         self.prev_action = action
         if body_on:
             self.b_prev = self.b.copy()
+            self.ctx_prev = self.ctx
         return action
 
     def _learn_outcomes(self, F_old, reward):
@@ -400,7 +423,7 @@ class ImagineAgent(PatchAgent):
 
     def scores(self):
         s = self.imagine()
-        if getattr(self, "_body_now", False):
+        if getattr(self, "_body_now", False) and self.body_value:
             s = self.body_scores(s)
         return s
 

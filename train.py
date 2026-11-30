@@ -165,8 +165,8 @@ def main():
     p.add_argument("--horizon", type=int, default=4, help="imagine/object/habit: frames imagined ahead")
     p.add_argument("--motion", action="store_true", help="imagine/object/habit: patches also see on/off pixels")
     p.add_argument("--body", action="store_true",
-                   help="imagine/object/whole/habit: body senses (wall touch, felt motion); "
-                        "moves into a wall are imagined as staying put")
+                   help="imagine/object/whole/habit: body senses (wall touch); the learned "
+                        "view shift is kept per touch context")
     p.add_argument("--body-value", action="store_true",
                    help="with --body: body nodes also predict reward/pain (hurts, see FINDINGS 14)")
     p.add_argument("--place-bins", type=int, default=0,

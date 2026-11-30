@@ -54,9 +54,10 @@ class BallWorld:
         self.balls.append([np.array([*start_xy, self.far]), vel, is_food])
 
     def body(self):
-        """Body senses (not vision): where the camera is (proprioception, scaled
-        to [-1, 1]), wall touch on each side (left, right, up, down), and whether
-        the last move actually moved it (felt motion)."""
+        """Body senses (not vision): wall touch on each side (left, right, up,
+        down) and where the camera is (proprioception, scaled to [-1, 1]).
+        `moved` (whether the last move moved the camera) is kept for analysis;
+        no brain uses it."""
         a = self.arena - 1e-9
         touch = np.array([self.cam[0] <= -a, self.cam[0] >= a,
                           self.cam[1] <= -a, self.cam[1] >= a], dtype=float)
