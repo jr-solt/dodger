@@ -416,6 +416,21 @@ DrQ −8.5, SPR −5.9, SimPLe +12.8, EfficientZero +20.1; human 14.6.
     yet: scoring needs angled shots the opponent can't reach, and nothing rewards
     those beyond the rare point itself.
   - Normal view: after watching, the paddle parks and returns drop to ~0.
+- **Longer run** (500k steps, 4 seeds, ego + graded + return reward 0.3; `results/pong_long/`):
+
+  | Seed | Last 10 games | Best 10-game window | Returns per 10k steps, 100k–500k |
+  |---|---|---|---|
+  | 0 | −20.4 | −19.3 | 73 |
+  | 1 | −20.0 | −17.9 | 78 |
+  | 2 | −20.0 | −18.7 | 76 |
+  | 3 | −20.7 | −19.0 | 52 |
+
+  - Returns stop rising at ~100k steps and plateau at ~1.6–2.4× random (~32). Game
+    return stays flat at −20 to −20.5 in every quarter of the run.
+  - So more time doesn't help: the brain learns to get its paddle near the ball, then
+    stops. Winning points needs angled shots (hitting with the paddle edge), which
+    neither the score nor the shaping teaches, and the per-type value can't tell an
+    edge hit from a centre hit.
 
 ## Open problems / next steps
 

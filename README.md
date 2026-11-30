@@ -58,7 +58,8 @@ deep-RL agents score −19.3 to +20.1; a hand-coded tracker on our frames scores
   Best end score −16 (one seed).
 - With graded pain and a small reward for returning the ball (`--graded
   --return-reward 0.3`, shaping, disclosed): steady learning to hit the ball, returns
-  ~2.7× random and still rising at 100k steps, but almost no points won yet (−20).
+  ~2.7× random at 100k steps, but almost no points won (−20). A 500k-step run (4
+  seeds) plateaus by 100k: returns ~2× random, score still −20.
 
 Details: [FINDINGS.md](FINDINGS.md#11-atari-pong-under-the-atari-100k-protocol-pongpy).
 
