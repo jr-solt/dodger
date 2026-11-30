@@ -380,10 +380,18 @@ DrQ −8.5, SPR −5.9, SimPLe +12.8, EfficientZero +20.1; human 14.6.
     stopped learning on seed 0 but gave the best end score on seed 1 (−16). The
     differences between settings are within seed noise; one or two seeds are not
     enough on Pong.
+- **Normal (third-person) view with type transitions + motion** (imagine and object
+  brains, seeds 0 and 1): all −20.9 to −21.0.
+  - The paddle parks at the top again (95% of the time; up 37%, down 2%, stay 60%).
+  - Probe with hand-made frames (object brain): the value of a ball at our edge barely
+    depends on where it is relative to the paddle (differences ~0.01–0.03, noisy).
+    The object types do cover ball and paddle together, but the outcome links don't
+    pick up the relation strongly enough to steer.
 
 ## Open problems / next steps
 
-- **Pong:** learning is unstable (see type transitions below). Needs more seeds,
+- **Pong:** learning is unstable in the egocentric view and absent in the normal view
+  (see type transitions below). Needs more seeds,
   and probably a value that keeps discriminating once play improves.
 
 - **Earlier commitment.** Food is valued from z ≈ 5 onward, not from 8–14 (at z ≥ 11
