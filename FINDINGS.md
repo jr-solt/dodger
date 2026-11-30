@@ -535,15 +535,24 @@ Watching the forage video showed hits near walls. The agent can't sense a wall:
 pushing into one does nothing and the view doesn't change, so imagination still
 expects the move to slide the view and plans dodges into the wall.
 
-- **What the world reports** (`BallWorld.body()`, not vision):
+- **Senses** (`BallWorld.body()`, not vision):
   - wall touch on each side;
-  - felt motion (whether the last move moved the camera);
-  - the camera position.
-- **Felt-motion model** (local LMS): `Mw[m]` predicts from touch whether move m will
-  move the body. It learns the right thing quickly: at the left wall, "left" moves
-  with p ≈ 0.1 and other moves with p ≈ 1.
-- **Imagination:** move m's score becomes p·(imagined view after m) + (1−p)·(imagined
-  view after staying). A move into a wall is imagined as staying put.
+  - the camera position (only used by the optional place code).
+- **Emergent version (default `--body`):** the learned view shift (co-firing, section 7)
+  is also kept per *context*, i.e. per pattern of active touch nodes. Imagination uses
+  the current context's kernel.
+  - **Back-off:** a context leans on the general kernel until it has its own
+    evidence, per (move, type) blended by n/(n + 20). Without this, kernels of rare
+    contexts stayed nearly empty for types that appeared late, and an empty kernel
+    reads as "doesn't move". That cost about 7 points of food caught.
+  - **What it learns:** nobody tells it what a wall does; it learns it from vision. At
+    the left wall, "move left" shifts the view +0.23 to +0.26 cells per frame (+0.60 in
+    the open, about 0 for "stay"); the same holds for every wall
+    (`kernel_diag.py`).
+- **Hand-written version (superseded):** a felt-motion node `Mw[m]`, learned by LMS
+  from touch, plus a fixed formula: score = p·(view after m) + (1−p)·(view after
+  staying). It worked, but the formula built in that felt motion and view motion are
+  the same thing.
 - **Body value** (optional, `--body-value`): body nodes join the visual features in
   the one shared value prediction. A body forward model `Kb[m]` (LMS) carries their
   value into imagination.
@@ -554,23 +563,33 @@ windows:
 | Body sense | Seed 0 | Seed 1 | Foe hits | Food |
 |---|---|---|---|---|
 | none | +0.74 | +0.75 | 9.4% | 84% |
-| **blocked moves imagined as staying (default `--body`)** | **+0.78** | **+0.75** | **6.3–7.3%** | 83–85% |
-| + touch value | +0.60 | +0.70 | 10–12% | 72–80% |
-| + touch + place value (7 bins per axis) | +0.53 | +0.61 | 25–32% | 84% |
+| **per-context learned shift, with back-off (default `--body`)** | **+0.78** | **+0.81** | **5.9–7.4%** | 85–87% |
+| per-context learned shift, no back-off | +0.70 | +0.72 | 5.6–6.8% | 77–78% |
+| hand-written: felt motion + blend formula | +0.78 | +0.75 | 6.3–7.3% | 83–85% |
+| hand-written + touch value | +0.60 | +0.70 | 10–12% | 72–80% |
+| hand-written + touch + place value (7 bins per axis) | +0.53 | +0.61 | 25–32% | 84% |
 
 Where the hits happen, for the trained agents with learning on (2 agents × 2 test
 worlds × 10k steps; `wall_eval.py`, `wall_eval.jsonl`):
 
 | | Open | Against a wall | In a corner | Score |
 |---|---|---|---|---|
-| Time spent (both) | 61–70% | 26–33% | 3–6% | |
+| Time spent | 47–73% | 25–44% | 2–10% | |
 | Foe hits, no body sense | 8.9% | 16.1% | 26.7% | +0.75 |
-| Foe hits, blocked moves imagined | 9.0% | 13.2% | 11.6% | +0.78 |
+| Foe hits, hand-written | 9.0% | 13.2% | 11.6% | +0.78 |
+| Foe hits, emergent (no back-off) | 7.1% | 7.6% | 22% | +0.74 |
+| **Foe hits, emergent (back-off)** | **8.7%** | **9.4%** | **27%** (15% without one bad test) | **+0.80** |
 
-- **Imagining blocked moves correctly** more than halves corner hits and cuts wall
-  hits by a fifth. It leaves the open field unchanged and adds about +0.03.
+- **The emergent version is the best overall** (+0.80 vs +0.75) and nearly halves
+  wall hits. Corners are not yet fixed:
+  - Each corner is its own context, seen only 500–1,500 times in training, and it
+    backs off to the general kernel, not to its two walls.
+  - In one test world, seed 0 spent 10% of its time in corners and was hit by 23 of 50
+    foes there.
+  - A generic next step: back off to the sub-contexts (each wall alone) before the
+    general kernel.
 - **It does not yet avoid walls:** time at walls is unchanged. "Stay off the walls"
-  is still not learned.
+  is still not learned (TODO.md).
 - **Body value hurts.**
   - Place nodes are always on, so the chained value turns them into "being here is
     good", wherever food happened to be caught. That self-reinforces into a pull to
@@ -593,8 +612,9 @@ worlds × 10k steps; `wall_eval.py`, `wall_eval.jsonl`):
 
 ## Open problems / next steps
 
-- **Strategy / walls:** the agent now imagines blocked moves correctly (section 14) but
-  doesn't learn to stay off walls. Value on body nodes is too noisy. Ideas: a slower
+- **Strategy / walls:** the agent learns from vision how moves work at each wall
+  (section 14) but doesn't learn to stay off walls; corners still need back-off to the
+  single-wall contexts. Value on body nodes is too noisy. Ideas: a slower
   strategy layer that compares outcomes per context over long windows, or value on
   touch learned only from the residual that vision can't explain.
 - **Object permanence:** keep a ball's identity (food or foe) tracked after it leaves
