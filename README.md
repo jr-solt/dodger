@@ -25,6 +25,7 @@ signals available at that connection (plus broadcast reward/pain signals).
 | `imagine` | `imagine_brain.py` | Patch features → reward/pain links; imagines each move, picks the best | +0.22 to +0.35 (no discrimination) | 13% |
 | **`object`** | `imagine_brain.py` | + grown object types ("patch of patches"), shared-error learning | **+0.14, discriminates** | — |
 | `habit` | `imagine_brain.py` | + "salient object → move" habits confirmed by real outcomes | +0.15 to +0.17 | — |
+| `whole` | `imagine_brain.py` | `object` + whole-object nodes centred on each ball, for recall and completion (behaviour as `object`) | as `object` | — |
 | `object --chain 0.9` | `imagine_brain.py` | + chained value: each frame learns from the next frame's prediction (local TD) | +0.48 to +0.49 | — |
 | **`object --chain 0.9 --delay 3`** | `imagine_brain.py` | + outcomes linked to the view 3 frames earlier (close food looks like a foe) | **+0.74 to +0.76 (4 seeds), foe hits 9–11%** | — |
 
@@ -78,11 +79,19 @@ co-firing, so it can imagine from a cue with nothing in view: `agent.recall(obj)
 "something good/bad" via `agent.cue_value(±1)`, or fill in a hidden part with
 `agent.complete(frame, mask)`. Recalled views match each object's real look (r 0.90 vs
 0.52 for other objects) and a "good" cue recalls food 98–100% of the time. Images are
-blurry, though, and completion loses a ring's hole. See
-[FINDINGS.md](FINDINGS.md#12-top-down-feedback-imagining-from-a-cue-objectagent-resultsrecall).
+blurry, though, and completion loses a ring's hole.
+
+`--brain whole` adds whole-object nodes centred on the object: touching patches form
+one group, identified by its parts, with feedback straight to pixels in the object's
+own frame. Cues then recall sharp rings and disks, and a half-hidden ball is filled in
+at r 0.80 (part nodes 0.34). Rings keep their hole about half the time (part nodes
+never). Behaviour is unchanged. See
+[FINDINGS.md](FINDINGS.md#12-top-down-feedback-imagining-from-a-cue-objectagent-resultsrecall),
+sections 12–13.
 
 ```bash
-python results/recall/recall_demo.py 0     # trains 100k steps, then tests recall
+python results/recall/recall_demo.py 0 100000 object   # trains, then tests recall
+python results/recall/recall_demo.py 0 100000 whole
 ```
 
 ## Run

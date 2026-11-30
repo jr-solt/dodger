@@ -472,8 +472,62 @@ without feedback), 2 seeds:
   averages over sizes and positions. Sharpening (one type per position) and longer
   settling (feeding the completed image back in) didn't fix it: the hole stayed lost and
   settling overfilled (false pixels 6% → 25–47%).
-- Next: object nodes centred on the whole ball (a canonical frame), or feedback
-  conditioned on two objects at once, would keep the shape.
+- Next: object nodes centred on the whole ball (a canonical frame); done in section 13.
+
+### 13. Whole-object nodes, centred on the object (`--brain whole`, `WholeObjectAgent`)
+
+Section 12's part nodes are local and lit wherever their bag of patch types matches,
+so what they recall around themselves averages over every size and position. The
+fix: nodes for the whole object, in a frame centred on it.
+
+- **Grouping:** lit patches that touch form one group, which is one ball. A ring is
+  one connected loop.
+- **What it is:** a whole node is matched by the bag of part nodes inside the group
+  (parts are ~98% food- or foe-pure) plus a soft code of its size. One whole node
+  fires per group, at the group's centre.
+- **Uncut views only:** groups that touch the edge of the view are not learned from.
+- **Starts late:** the layer starts at 60k steps, after the parts settle
+  (`whole_start`). Starting at 5k, with parts still changing, halved ring completion.
+- **Feedback, two routes:**
+  - whole → patch types, around the centre on the 2-px patch grid;
+  - whole → pixels, centred on the object to the pixel, like a fixation.
+- **Learning rate:** all feedback synapses learn at a count-based rate (1/n, then 1%),
+  so a rarely seen node is still full strength.
+- **Behaviour unchanged:** it still runs on the part nodes. Forage +0.73/+0.74,
+  identical to `object`.
+
+Forage, 100k steps, 2 seeds (`results/recall/recall_whole_s*.json`), against part
+nodes (section 12):
+
+| Test | Part nodes | Whole nodes s0 | Whole nodes s1 |
+|---|---|---|---|
+| Recall vs the node's real average look (corr) | 0.90 | 0.93 | 0.94 |
+| Recall picks out its own node (rank-1) | 28–31% (chance 0.4%) | 55% (chance 1.2%) | 59% |
+| "Imagine something good": top 5 that are food | 98–100% | 100% | 100% |
+| "Imagine something bad": top 5 that are food | 0–4% | 0% | 0% |
+| Half-hidden ball: corr of filled-in half with truth | 0.33–0.34 | 0.80 | 0.79 |
+| … hidden pixels filled / false | 47–49% / 6% | 83% / 1.6% | 87% / 2.5% |
+| … ring keeps its hole (filled half closer to ring than disk) | 0% | 45% | 48% |
+| … disk filled as a disk | 50–62% | 83% | 76% |
+
+- Centring on the whole object is what fixes the shape. A cue now recalls a sharp
+  ring or disk, not a blur, and a half-hidden ring is completed as a ring about half
+  the time (never before).
+- **The pixel route matters.** On the 2-px patch grid, a ring's hole is smaller than
+  a patch, and averaging instances at different sub-cell offsets fills it in.
+  Through patch types, completion kept the hole only 16–30% of the time, against
+  77–80% when the true patch types are drawn back. Feeding back straight to pixels in a
+  pixel-centred frame keeps it.
+- **How completion works:** every whole node is tried at every pixel centre within ±8
+  px of the visible part. The one with the least squared error on the visible pixels
+  wins, so predicting pixels that aren't there costs too. It then fills the hidden
+  side.
+- **Remaining failures:** a thin visible sliver is ambiguous (it can become a ring or
+  a disk of any size). A hidden ring half is sometimes drawn partly solid.
+- **Matching whole layouts directly** didn't work. Matching on exact patch types at
+  each offset (instead of the bag of parts) covered only 15–30% of balls, or merged
+  food with foes once loosened. Pruning unused nodes only churned. Identity has to
+  come from the parts, and shape from the centred frame.
 
 ## Open problems / next steps
 
@@ -482,8 +536,10 @@ without feedback), 2 seeds:
   thing that moves when I move"), or stabilising the egocentric learning. Needs more seeds,
   and probably a value that keeps discriminating once play improves.
 
-- **Top-down shape:** recall from a cue works but blurs; completion loses ring holes
-  (section 12). Needs object nodes in a frame centred on the whole object.
+- **Top-down shape:** whole-object nodes centred on the object recall sharp shapes and
+  complete half-hidden rings about half the time (section 13). Next: use recall for
+  behaviour (imagine food → steer toward where it would be), and settle ambiguous
+  slivers with context (motion, the previous frame).
 - **Earlier commitment.** Food is valued from z ≈ 5 onward, not from 8–14 (at z ≥ 11
   a ring is under 1.5 px and looks like a disk, so that part is the eye's limit).
 - **Habits** on top of the current best (they added nothing with the chain alone).
