@@ -150,7 +150,7 @@ Outputs go to `results/` (or `results/<task>/`, or `--out`): `hit_rate.png`,
 
 ## Next
 
-- Stay off walls (a strategy layer; body value is too noisy) and object permanence for balls that leave the view.
+- See [TODO.md](TODO.md): object permanence, strategy layer (stay off walls).
 - Commit to food earlier (valued from z ≈ 5 now); try the current best on dodge and with habits.
 - Pong: relation nodes ("object at offset d from my paddle"), or stabilise the egocentric learning; more seeds.
 - Multi-step learned shift, more seeds, 64×64 eye with rescaled patches.
