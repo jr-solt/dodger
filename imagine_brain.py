@@ -36,6 +36,12 @@ partly encode size, so close balls can learn bigger shifts; the "stay" kernel
 also learns the balls' own drift and growth. Imagination spreads the opacity map
 through the learned kernel `horizon` times.
 
+Type transitions (`shift_mode="transitions"`): learn K[m, k, k2, d] instead: type
+k lit at p, then type k2 lit at p+d after move m. Motion smaller than a grid cell
+shows up as a type change in place, and growing balls change type; both are
+invisible to the same-type shift. Imagination runs the value map backwards
+through the normalised transitions `horizon` times.
+
 Phases: for `pretrain` steps the agent only watches (random moves); patch types
 grow and outcome links already learn.
 """
@@ -51,6 +57,7 @@ class ImagineAgent(PatchAgent):
     def __init__(self, horizon=4, shift=1, feat_decay=0.6, eta=0.005,
                  explore=0.05, pretrain=20000, learn=True, reflex=0.0, seed=0,
                  shift_mode="builtin", reach=4, shift_lr=0.01, refresh=100,
+                 trans_reach=2,
                  shared_error=False, rw_lr=0.05, chain=0.0, chain_mode="global",
                  chain_win=5, delay=1, **patch_kw):
         super().__init__(mode="direct", feat_decay=feat_decay, explore=explore,
@@ -77,6 +84,11 @@ class ImagineAgent(PatchAgent):
         r = np.arange(-reach, reach + 1)
         self.D = np.array([(dr, dc) for dr in r for dc in r])
         self.K = np.zeros((self.n_mot, M, len(self.D)))
+        # type transitions: KT[move, k, k2, d] ~ type k2 lit at p+d after k at p
+        if shift_mode == "transitions":
+            r = np.arange(-trans_reach, trans_reach + 1)
+            self.Dt = np.array([(dr, dc) for dr in r for dc in r])
+            self.KT = np.zeros((self.n_mot, M, M, len(self.Dt)), np.float32)
         self.B_prev = None                             # last frame's lit features (0/1)
         self.prev_action = None
 
@@ -121,7 +133,7 @@ class ImagineAgent(PatchAgent):
 
     def imagine(self):
         """Predicted (reward - pain) of the view after repeating each move."""
-        if self.shift_mode == "learned":
+        if self.shift_mode in ("learned", "transitions"):
             return self._imagine_learned()
         n = self.n_feat_types()
         F = self.F[:n]
@@ -149,6 +161,47 @@ class ImagineAgent(PatchAgent):
         K = self.K[self.prev_action]
         K[idx] += self.shift_lr * (ov - K[idx])
 
+    def _learn_trans(self, B):
+        """Local co-firing across types: type k lit at p, then type k2 at p+d after
+        move m. Catches motion smaller than a grid cell (the patch changes type in
+        place) and balls that change type as they grow."""
+        if self.B_prev is None or self.prev_action is None:
+            return
+        n, g = self.n_feat_types(), self.n_pos
+        prev = self.B_prev[:n]
+        idx = np.flatnonzero(prev.any(axis=(1, 2)))
+        if idx.size == 0:
+            return
+        P = prev[idx]
+        cnt = P.sum(axis=(1, 2))[:, None]
+        Bn = B[:n].reshape(n, g * g).T
+        O = np.empty((idx.size, n, len(self.Dt)), np.float32)
+        for j, (dr, dc) in enumerate(self.Dt):
+            O[:, :, j] = (self._slide(P, dr, dc).reshape(idx.size, -1) @ Bn) / cnt
+        K = self.KT[self.prev_action]
+        K[idx, :n] += self.shift_lr * (O - K[idx, :n])
+
+    def _refresh_transitions(self):
+        """VK[m] = value after `horizon` frames of move m, run backwards through
+        the normalised type transitions: V(k, p) <- sum_{k2, d} KT(k->k2, d) V(k2, p+d)."""
+        n, g = self.n_feat_types(), self.n_pos
+        still = np.flatnonzero((self.Dt == 0).all(1))[0]
+        self.VK = np.zeros((self.n_mot, self.max_feat_types(), g, g))
+        V0 = self.value(n)
+        for mv in range(self.n_mot):
+            K = self.KT[mv, :n, :n].astype(float)
+            tot = K.sum(axis=(1, 2))
+            K /= np.maximum(tot, 1e-12)[:, None, None]
+            unseen = np.flatnonzero(tot <= 0)
+            K[unseen, unseen, still] = 1.0                 # unseen: stays as it is
+            V = V0
+            for _ in range(self.horizon):
+                Vn = np.zeros((n, g * g))
+                for j, (dr, dc) in enumerate(self.Dt):
+                    Vn += K[:, :, j] @ self._slide(V, -dr, -dc).reshape(n, -1)
+                V = Vn.reshape(n, g, g)
+            self.VK[mv, :n] = V
+
     def _refresh_lookahead(self):
         """VK[m, k, p] = expected value at p after `horizon` frames of move m.
 
@@ -174,7 +227,10 @@ class ImagineAgent(PatchAgent):
 
     def _imagine_learned(self):
         if self.VK is None or self.t % self.refresh == 0:
-            self._refresh_lookahead()
+            if self.shift_mode == "transitions":
+                self._refresh_transitions()
+            else:
+                self._refresh_lookahead()
         n = self.n_feat_types()
         return np.einsum("kij,mkij->m", self.F[:n], self.VK[:, :n])
 
@@ -192,6 +248,8 @@ class ImagineAgent(PatchAgent):
             self._learn_outcomes(F_old, reward)
         if self.shift_mode == "learned" and self.learn_on:
             self._learn_shift(B)
+        elif self.shift_mode == "transitions" and self.learn_on:
+            self._learn_trans(B)
         self.B_prev = B
 
         action = self.decide(frame)

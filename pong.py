@@ -106,7 +106,7 @@ def main():
     p.add_argument("--brain", choices=["imagine", "object", "habit"], default="object")
     p.add_argument("--steps", type=int, default=100000)
     p.add_argument("--seed", type=int, default=0)
-    p.add_argument("--shift", choices=["builtin", "learned"], default="learned")
+    p.add_argument("--shift", choices=["builtin", "learned", "transitions"], default="learned")
     p.add_argument("--shared-error", action="store_true")
     p.add_argument("--chain", type=float, default=0.0)
     p.add_argument("--chain-mode", choices=["global", "local"], default="global")
@@ -126,7 +126,8 @@ def main():
         agent = cls(n_actions=len(ACTIONS), shift_mode=a.shift, shared_error=a.shared_error,
                     chain=a.chain, chain_mode=a.chain_mode, delay=a.delay,
                     pretrain=a.pretrain, horizon=a.horizon, motion=a.motion, seed=a.seed)
-        tag = f"{a.brain}_c{a.chain}_d{a.delay}_h{a.horizon}" + ("_motion" if a.motion else "")
+        tag = (f"{a.brain}_c{a.chain}_d{a.delay}_h{a.horizon}" + ("_motion" if a.motion else "")
+               + ("_trans" if a.shift == "transitions" else ""))
     if a.ego:
         tag += "_ego" + ("_nowalls" if a.no_walls else "")
     eps = run(agent, a.steps, a.seed, ego=a.ego, walls=not a.no_walls)

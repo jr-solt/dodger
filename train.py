@@ -150,7 +150,7 @@ def main():
                    help="reward when a foe passes without hitting (default on for opacity)")
     p.add_argument("--no-relief", action="store_true")
     p.add_argument("--patch-mode", choices=["direct", "scene"], default="direct")
-    p.add_argument("--shift", choices=["builtin", "learned"], default="builtin",
+    p.add_argument("--shift", choices=["builtin", "learned", "transitions"], default="builtin",
                    help="imagine brain: how a move shifts the view")
     p.add_argument("--shared-error", action="store_true",
                    help="imagine/object brain: outcome links learn from one shared error")
