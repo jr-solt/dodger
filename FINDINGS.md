@@ -391,7 +391,8 @@ DrQ −8.5, SPR −5.9, SimPLe +12.8, EfficientZero +20.1; human 14.6.
 ## Open problems / next steps
 
 - **Pong:** learning is unstable in the egocentric view and absent in the normal view
-  (see type transitions below). Needs more seeds,
+  (see type transitions below). Ideas: relation nodes ("object at offset d from the
+  thing that moves when I move"), or stabilising the egocentric learning. Needs more seeds,
   and probably a value that keeps discriminating once play improves.
 
 - **Earlier commitment.** Food is valued from z ≈ 5 onward, not from 8–14 (at z ≥ 11

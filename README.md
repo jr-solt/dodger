@@ -47,15 +47,23 @@ seeds; see [FINDINGS.md](FINDINGS.md).
 ### Atari Pong (Atari 100k protocol)
 
 `pong.py` runs the brains on Pong: 100k agent steps, frame skip 4, the same 32×32
-black-and-white eye. So far the best is −19.6 (imagine brain, egocentric view
-without walls), against −20.7 for random and −19.3 to +20.1 for published
-sample-efficient deep-RL agents. A hand-coded tracker on the same frames scores +10.
+black-and-white eye. Result: **about random** (−20.7). Published sample-efficient
+deep-RL agents score −19.3 to +20.1; a hand-coded tracker on our frames scores +10.
+
+- Normal view: −21; the paddle parks at one end and the ball-vs-paddle relation is
+  barely learned.
+- Egocentric view (`--ego --no-walls`, frame centred on our paddle) with type
+  transitions and motion: real but unstable learning. Moves agree with the tracker
+  50–60% (random 33%), and one seed reached −13 over 5k steps before drifting back.
+  Best end score −16 (one seed).
+
 Details: [FINDINGS.md](FINDINGS.md#11-atari-pong-under-the-atari-100k-protocol-pongpy).
 
 ```bash
 pip install "gymnasium[atari]" ale-py
 python pong.py --random
-python pong.py --ego --no-walls --brain imagine --shared-error --chain 0.9 --delay 3
+python pong.py --ego --no-walls --brain imagine --shared-error --chain 0.9 --delay 3 \
+               --shift transitions --motion --horizon 4
 ```
 
 ## Run
@@ -88,6 +96,9 @@ Useful flags:
 | `--chain γ` | imagine/object/habit: chained value (local TD) with discount γ, 0 = off |
 | `--chain-mode {global,local}` | chain bootstraps from the whole next view, or only from what lights nearby |
 | `--delay D` | link real outcomes to the view D frames earlier (default 1) |
+| `--shift transitions` | learn type k at p → type k′ at p+d per move (sees sub-cell motion, growing balls) |
+| `--motion` | patches also see pixels that just turned on/off (direction) |
+| `--horizon N` | frames imagined ahead (default 4) |
 | `--patch-mode {direct,scene}` | patch brain readout |
 | `--relief` / `--no-relief` | reward when a foe passes without hitting (default on for `opacity`) |
 | `--gamma`, `--trace-decay` | old brain credit assignment |
@@ -110,5 +121,6 @@ Outputs go to `results/` (or `results/<task>/`, or `--out`): `hit_rate.png`,
 ## Next
 
 - Commit to food earlier (valued from z ≈ 5 now); try the current best on dodge and with habits.
+- Pong: relation nodes ("object at offset d from my paddle"), or stabilise the egocentric learning; more seeds.
 - Multi-step learned shift, more seeds, 64×64 eye with rescaled patches.
 - See [FINDINGS.md](FINDINGS.md#open-problems--next-steps).
