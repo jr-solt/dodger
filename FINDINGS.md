@@ -387,6 +387,21 @@ DrQ −8.5, SPR −5.9, SimPLe +12.8, EfficientZero +20.1; human 14.6.
     depends on where it is relative to the paddle (differences ~0.01–0.03, noisy).
     The object types do cover ball and paddle together, but the outcome links don't
     pick up the relation strongly enough to steer.
+- **Graded outcomes** (`--graded`, shaping): pain scales with how far the ball passed
+  our paddle, reward with how far it passed the opponent's: clip((d − 8 px)/60 px,
+  0.1, 1). The score below is still the real game return.
+
+  | Graded, transitions + motion, horizon 4 | Last 10 games (s0 / s1) | Steps per game, last 20k |
+  |---|---|---|
+  | ego view, no walls, imagine brain | −20.1 / −19.8 | ~1430 / ~1540 |
+  | normal view, object brain | −21.0 / −21.0 | ~800 |
+  | (random) | −20.7 | ~820 |
+  | (same ego setup, not graded, s0) | −20.7 | ~1110 |
+
+  - In the ego view, grading made learning steadier: no collapse back to −21, and
+    games ~1.8× as long as random (more returns), on both seeds. The return itself
+    is still near random: we return more balls but still almost never score.
+  - In the normal view it changed nothing: the paddle still parks.
 
 ## Open problems / next steps
 
