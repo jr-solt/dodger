@@ -20,7 +20,7 @@ from matrix_brain import MatrixAgent, save_motor_maps
 from opacity_brain import OpacityAgent, save_opacity_maps
 from grow_brain import GrowingAgent
 from patch_brain import PatchAgent, save_patch_types
-from imagine_brain import ImagineAgent, ObjectAgent, HabitAgent, save_outcome_maps
+from imagine_brain import ImagineAgent, ObjectAgent, WholeObjectAgent, HabitAgent, save_outcome_maps
 from world import BallWorld
 
 MODES = ["random", "reflex", "learn", "learn+reflex"]
@@ -30,8 +30,9 @@ def make_agent(mode, seed, reflex_strength, brain="old", pretrain=20000,
                patch_mode="direct", shift="builtin", shared_error=False, chain=0.0, chain_mode="global", delay=1, horizon=4, motion=False, **kw):
     if mode == "random":
         return RandomAgent(seed=seed)
-    if brain in ("imagine", "object", "habit"):
-        cls = {"imagine": ImagineAgent, "object": ObjectAgent, "habit": HabitAgent}[brain]
+    if brain in ("imagine", "object", "whole", "habit"):
+        cls = {"imagine": ImagineAgent, "object": ObjectAgent, "whole": WholeObjectAgent,
+               "habit": HabitAgent}[brain]
         return cls(reflex=1.0 if "reflex" in mode else 0.0, shift_mode=shift,
                    shared_error=shared_error, chain=chain, chain_mode=chain_mode, delay=delay, horizon=horizon, motion=motion, learn="learn" in mode,
                    pretrain=pretrain, seed=seed)
@@ -145,7 +146,7 @@ def main():
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--window", type=int, default=2000)
     p.add_argument("--reflex", type=float, default=2.0, help="innate reflex strength")
-    p.add_argument("--brain", choices=["old", "matrix", "opacity", "grow", "patch", "imagine", "object", "habit"], default="old")
+    p.add_argument("--brain", choices=["old", "matrix", "opacity", "grow", "patch", "imagine", "object", "whole", "habit"], default="old")
     p.add_argument("--relief", action="store_true",
                    help="reward when a foe passes without hitting (default on for opacity)")
     p.add_argument("--no-relief", action="store_true")
@@ -179,13 +180,13 @@ def main():
 
     modes = (args.modes or MODES) if args.compare else [args.mode]
     agent_kw = dict(gamma=args.gamma, trace_decay=args.trace_decay)
-    if args.brain in ("matrix", "opacity", "grow", "patch", "imagine", "object", "habit"):
+    if args.brain in ("matrix", "opacity", "grow", "patch", "imagine", "object", "whole", "habit"):
         agent_kw = dict(brain=args.brain)
-    if args.brain in ("grow", "patch", "imagine", "object", "habit"):
+    if args.brain in ("grow", "patch", "imagine", "object", "whole", "habit"):
         agent_kw["pretrain"] = args.pretrain
     if args.brain == "patch":
         agent_kw["patch_mode"] = args.patch_mode
-    if args.brain in ("imagine", "object", "habit"):
+    if args.brain in ("imagine", "object", "whole", "habit"):
         agent_kw["shift"] = args.shift
         agent_kw["shared_error"] = args.shared_error
         agent_kw["chain"] = args.chain

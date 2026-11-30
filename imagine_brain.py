@@ -380,6 +380,7 @@ class ObjectAgent(ImagineAgent):
         self.Tdown = np.zeros((self.max_types, self.patch * self.patch), np.float32)
         self.G = np.zeros((self.max_obj, self.max_types, w, w), np.float32)
         self.td_seen = np.zeros(self.max_obj)          # frames each object was learned on
+        self.type_seen = np.zeros(self.max_types)
 
     def _windows(self, Bp, r, c):
         """Patch-type maps (n, w, w) around grid positions (r, c)."""
@@ -388,18 +389,32 @@ class ObjectAgent(ImagineAgent):
         W = sliding_window_view(P, (self.obj_win, self.obj_win), axis=(1, 2))
         return W[:, r, c].transpose(1, 0, 2, 3)
 
-    def _learn_topdown(self, Bp):
-        lr, n = self.td_lr, Bp.shape[0]
+    def _learn_tdown(self):
+        """Patch type -> pixels: running mean of the patches each type lit on."""
         k, inv = np.unique(self.lit_types, return_inverse=True)
         H = np.zeros((k.size, inv.size), np.float32)   # which lit patch -> which type
         H[inv, np.arange(inv.size)] = 1.0
         H /= H.sum(1, keepdims=True)
+        # running mean: 1/count at first (full strength from the start), td_lr later
+        if not hasattr(self, "type_seen"):
+            self.type_seen = np.zeros(self.max_types)
+        lr = np.maximum(1.0 / (self.type_seen[k] + 1), self.td_lr)[:, None]
         self.Tdown[k] += lr * (H @ self.lit_raw - self.Tdown[k])
+        self.type_seen[k] += 1
+
+    def _learn_topdown(self, Bp):
+        self._learn_tdown()
         if self.lit_obj.size == 0:
             return
         g = self.n_pos
         X = self._windows(Bp, self.lit_obj_pos // g, self.lit_obj_pos % g)
-        o, inv = np.unique(self.lit_obj, return_inverse=True)
+        self._learn_G(self.lit_obj, X)
+
+    def _learn_G(self, objs, X):
+        """Object -> patch types: running mean of the type layout around each lit object."""
+        n = X.shape[1]
+        o, inv = np.unique(objs, return_inverse=True)
+        lr = np.maximum(1.0 / (self.td_seen[o] + 1), self.td_lr)[:, None, None, None]
         H = np.zeros((o.size, inv.size), np.float32)
         H[inv, np.arange(inv.size)] = 1.0
         H /= H.sum(1, keepdims=True)
@@ -410,7 +425,7 @@ class ObjectAgent(ImagineAgent):
     def type_map(self, cue, at=None):
         """Top-down: light object nodes (cue: {object: strength}) at grid position
         `at` (default centre) and return the patch-type activations (n, g, g)."""
-        g, n, h = self.n_pos, self.n_types, self.obj_win // 2
+        g, n, h = self.n_pos, self.n_types, self.G.shape[-1] // 2
         r, c = at if at is not None else (g // 2, g // 2)
         A = np.zeros((n, g + 2 * h, g + 2 * h))
         for o, s in cue.items():
@@ -527,6 +542,272 @@ class ObjectAgent(ImagineAgent):
         if self.learn_on and getattr(self, "topdown", False):
             self._learn_topdown(Bp)
         return B
+
+
+class WholeObjectAgent(ObjectAgent):
+    """Adds whole-object nodes, centred on the whole object, on top of the part nodes.
+
+    Lit patches that touch form one group (one ball: a ring is one connected loop).
+    A whole-object node is matched by what the group is made of: the bag of part
+    nodes lit inside it (parts are ~98% food- or foe-pure) plus a soft code of its
+    size. One whole node fires per group, at the group's centre. Its top-down
+    synapses (object -> patch types at offsets from that centre) therefore store the
+    shape in one consistent frame: the object's own centre. Groups that touch the
+    edge of the view are not learned from (the brain knows that view is cut).
+
+    Two sets of feedback synapses: whole -> patch types (`Gw`, on the 2-px patch
+    grid) and whole -> pixels (`Gpix`, centred on the object to the pixel, like a
+    fixation). The pixel route keeps small detail (a ring's hole) that averaging
+    on the patch grid blurs away.
+
+    Behaviour and value still use the part nodes, as in ObjectAgent; the whole
+    layer is for recall and completion.
+    """
+
+    def __init__(self, whole_win=13, max_whole=500, whole_new_at=0.85, whole_lr=0.02,
+                 size_bins=16, size_step=0.5, size_sigma=0.5, size_weight=1.0, **kw):
+        super().__init__(**kw)
+        self.whole_win, self.max_whole, self.whole_new_at = whole_win, max_whole, whole_new_at
+        self.whole_lr, self.size_bins, self.size_weight = whole_lr, size_bins, size_weight
+        self.size_step, self.size_sigma = size_step, size_sigma    # in log2(cells)
+        self.Wp = np.zeros((max_whole, self.max_obj + size_bins), np.float32)
+        self.n_whole = 0
+        W = whole_win
+        self.Gw = np.zeros((max_whole, self.max_types, W, W), np.float32)
+        self.whole_seen = np.zeros(max_whole)
+        self.whole_kind = np.zeros((max_whole, self.max_obj))   # parts each whole holds
+        # whole -> pixels, in a frame centred on the object to the pixel (a fixation)
+        self.pix_win = 29
+        self.Gpix = np.zeros((max_whole, self.pix_win, self.pix_win), np.float32)
+        self.lit_whole = self.lit_whole_pos = np.zeros(0, int)
+
+    @staticmethod
+    def _groups(occ):
+        """Connected groups of occupied grid cells (8-neighbours): label per cell."""
+        g, big = occ.shape[0], occ.size
+        lab = np.where(occ, np.arange(big).reshape(occ.shape), big)
+        while True:
+            P = np.pad(lab, 1, constant_values=big)
+            m = np.min([P[1 + dy:1 + dy + g, 1 + dx:1 + dx + g]
+                        for dy in (-1, 0, 1) for dx in (-1, 0, 1)], axis=0)
+            m = np.where(occ, m, big)
+            if (m == lab).all():
+                return lab
+            lab = m
+
+    def _layout(self, Bp, r, c):
+        h = self.whole_win // 2
+        P = np.pad(Bp, ((0, 0), (h, h), (h, h)))
+        return P[:, r:r + 2 * h + 1, c:c + 2 * h + 1]
+
+    @staticmethod
+    def _blur(X):
+        W = X.shape[-1]
+        P = np.pad(X, [(0, 0)] * (X.ndim - 2) + [(1, 1), (1, 1)])
+        return sum(P[..., 1 + dy:1 + dy + W, 1 + dx:1 + dx + W]
+                   for dy in (-1, 0, 1) for dx in (-1, 0, 1))
+
+    def _lit_map(self):
+        g, n = self.n_pos, self.n_types
+        Bp = np.zeros((n, g, g))
+        Bp[self.lit_types, self.lit_pos // g, self.lit_pos % g] = 1.0
+        return Bp
+
+    def _descriptors(self, Bp):
+        """Per group: centre, touches the view edge?, descriptor (bag of parts + size)."""
+        g = self.n_pos
+        occ = Bp.any(0)
+        lab = self._groups(occ)
+        part_at = np.full(g * g, -1)
+        part_at[self.lit_obj_pos] = self.lit_obj
+        out = []
+        for L in np.unique(lab[occ]):
+            rr, cc = np.nonzero(lab == L)
+            cen = (int(round(rr.mean())), int(round(cc.mean())))
+            edge = bool(rr.min() == 0 or cc.min() == 0 or rr.max() == g - 1 or cc.max() == g - 1)
+            parts = part_at[rr * g + cc]
+            parts = parts[parts >= 0]
+            out.append((cen, edge, self._code(parts, rr.size), (rr, cc)))
+        return out
+
+    def _pix_centre(self, frame, cells):
+        """Centre of the lit pixels under a group's patches, to the pixel."""
+        rr, cc = cells
+        m = np.zeros(frame.shape, bool)
+        p, s = self.patch, self.stride
+        for r, c in zip(rr, cc):
+            m[s * r:s * r + p, s * c:s * c + p] = True
+        ys, xs = np.nonzero(m & (frame > 0))
+        if ys.size == 0:
+            return None
+        return int(round(ys.mean())), int(round(xs.mean()))
+
+    def _pix_crop(self, frame, y, x):
+        h = self.pix_win // 2
+        P = np.pad(frame, h)
+        return P[y:y + 2 * h + 1, x:x + 2 * h + 1]
+
+    def _code(self, parts, cells):
+        bag = np.bincount(parts, minlength=self.max_obj).astype(np.float32)
+        if bag.any():
+            bag /= np.linalg.norm(bag)
+        b = np.arange(self.size_bins)
+        size = np.exp(-0.5 * ((b - np.log2(cells) / self.size_step) / self.size_sigma) ** 2)
+        size = size.astype(np.float32)
+        size *= self.size_weight / np.linalg.norm(size)
+        x = np.concatenate([bag, size])
+        return x / np.linalg.norm(x)
+
+    def feature_map(self, frame):
+        B = super().feature_map(frame)                 # part nodes (value, behaviour)
+        self.lit_whole = self.lit_whole_pos = np.zeros(0, int)
+        if self.lit_pos.size == 0 or self.n_types == 0 or self.n_obj == 0:
+            return B
+        Bp = self._lit_map()
+        g = self.n_pos
+        grow = self.learn_on and self.topdown and self.t > self.obj_start
+        lw, lp = [], []
+        for (r, c), edge, x, cells in self._descriptors(Bp):
+            if self.n_whole:
+                sim = self.Wp[: self.n_whole] @ x
+                k = int(sim.argmax())
+                ks = float(sim[k])
+            else:
+                k, ks = -1, -1.0
+            if ks < self.whole_new_at:
+                if not grow or edge or self.n_whole >= self.max_whole:
+                    continue
+                k = self.n_whole
+                self.Wp[k] = x
+                self.n_whole += 1
+            lw.append(k); lp.append(r * g + c)
+            if grow and not edge:                       # learn only from uncut views
+                self.Wp[k] += self.whole_lr * (x - self.Wp[k])
+                self.Wp[k] /= np.linalg.norm(self.Wp[k])
+                n = self.n_types
+                lr = max(1.0 / (self.whole_seen[k] + 1), self.td_lr)
+                self.Gw[k, :n] += lr * (self._layout(Bp, r, c) - self.Gw[k, :n])
+                bag = x[: self.max_obj]
+                self.whole_kind[k] += lr * (bag - self.whole_kind[k])
+                yx = self._pix_centre(frame, cells)
+                if yx is not None:
+                    self.Gpix[k] += lr * (self._pix_crop(frame, *yx) - self.Gpix[k])
+                self.whole_seen[k] += 1
+        self.lit_whole, self.lit_whole_pos = np.array(lw, int), np.array(lp, int)
+        return B
+
+    def whole_map(self, cue, at=None):
+        """Top-down from whole nodes (cue: {node: strength}) placed at `at`."""
+        g, n, h = self.n_pos, self.n_types, self.whole_win // 2
+        r, c = at if at is not None else (g // 2, g // 2)
+        A = np.zeros((n, g + 2 * h, g + 2 * h))
+        for k, s in cue.items():
+            np.maximum(A[:, r:r + 2 * h + 1, c:c + 2 * h + 1], s * self.Gw[k, :n],
+                       out=A[:, r:r + 2 * h + 1, c:c + 2 * h + 1])
+        return A[:, h:h + g, h:h + g]
+
+    def recall_whole(self, cue, at=None, sharp=0.0):
+        if not isinstance(cue, dict):
+            cue = {int(cue): 1.0}
+        return self.render_types(self.whole_map(cue, at), sharp)
+
+    def cue_value_whole(self, sign=1, top=3):
+        """Whole nodes valued most / least: value of the parts each one holds."""
+        n, k = self.n_obj, self.n_whole
+        v = self.value(n).reshape(n, -1)
+        seen = (v != 0).sum(1)
+        pv = np.where(seen > 0, v.sum(1) / np.maximum(seen, 1), 0.0)
+        mix = self.whole_kind[:k, :n]
+        wv = mix @ pv / (mix.sum(1) + 1e-9)
+        wv[self.whole_seen[:k] < 20] = 0.0
+        order = np.argsort(-sign * wv)[:top]
+        return [(int(o), float(wv[o])) for o in order]
+
+    def complete(self, frame, steps=1, sharp=0.0, mask=None):
+        """Pattern completion through the whole -> pixel synapses (see
+        complete_pixels); `complete_types` goes through the patch types instead."""
+        seen = np.ones_like(frame, bool) if mask is None else mask
+        return self.complete_pixels(frame, seen)
+
+    def complete_types(self, frame, sharp=0.0, mask=None, reach=4, cands=8,
+                       bag_weight=1.0, blur_fit=False):
+        """Pattern completion with whole-object nodes: for each group of lit patches,
+        the whole nodes whose parts best match what is visible are tried at centres
+        near the group's own (the real centre may be hidden); the node and centre
+        whose shape best fits the visible patches fill in the rest top-down."""
+        learn, self.learn_on = self.learn_on, False
+        seen = np.ones_like(frame, bool) if mask is None else mask
+        g, p, s, n = self.n_pos, self.patch, self.stride, self.n_types
+        vis = np.array([[seen[s * r:s * r + p, s * c:s * c + p].all() for c in range(g)]
+                        for r in range(g)], float)
+        super().feature_map(frame)                      # parts lit by the visible view
+        A = np.zeros((n, g, g))
+        self.last_choice = []
+        if self.lit_pos.size and self.n_whole:
+            Bp = self._lit_map()
+            for (r0, c0), _, x, _ in self._descriptors(Bp):
+                bag_sim = self.Wp[: self.n_whole, : self.max_obj] @ x[: self.max_obj]
+                best = (-1.0, None, None)
+                for k in np.argsort(-bag_sim)[:cands]:
+                    Gb = self._blur(self.Gw[k, :n]) if blur_fit else self.Gw[k, :n]
+                    for r in range(max(r0 - reach, 0), min(r0 + reach + 1, g)):
+                        for c in range(max(c0 - reach, 0), min(c0 + reach + 1, g)):
+                            vm = self._layout(vis[None], r, c)[0] > 0
+                            xl = self._layout(Bp, r, c)
+                            xv = (self._blur(xl) if blur_fit else xl)[:, vm].ravel()
+                            gv = Gb[:, vm].ravel()
+                            sc = gv @ xv / (np.linalg.norm(gv) * np.linalg.norm(xv) + 1e-9)
+                            sc += bag_weight * bag_sim[k]
+                            if sc > best[0]:
+                                best = (float(sc), int(k), (r, c))
+                if best[1] is not None:
+                    self.last_choice.append(best)
+                    np.maximum(A, self.whole_map({best[1]: 1.0}, best[2]), out=A)
+        self.learn_on = learn
+        return np.where(seen, frame, self.render_types(A, sharp))
+
+    def recall_pixels(self, k, at=None):
+        """Imagine whole node k straight down to pixels (its centred pixel template)."""
+        res, h = getattr(self, "res", 32), self.pix_win // 2
+        y, x = at if at is not None else (res // 2, res // 2)
+        pad = h + res                                  # centre may lie outside the view
+        img = np.zeros((res + 2 * pad, res + 2 * pad))
+        img[pad - h + y:pad + h + 1 + y, pad - h + x:pad + h + 1 + x] = self.Gpix[k]
+        return img[pad:pad + res, pad:pad + res]
+
+    def complete_pixels(self, frame, mask, reach=8, min_seen=5):
+        """Pattern completion through the whole -> pixel synapses: every whole node
+        is tried at every pixel centre near the visible part; the one whose template
+        best explains the visible pixels (least squared error, so predicting pixels
+        that are not there costs too) fills in the hidden ones."""
+        learn, self.learn_on = self.learn_on, False
+        res, h = frame.shape[0], self.pix_win // 2
+        ys, xs = np.nonzero(frame * mask)
+        self.last_choice = []
+        if ys.size == 0 or self.n_whole == 0:
+            self.learn_on = learn
+            return frame * mask
+        y0, x0 = int(round(ys.mean())), int(round(xs.mean()))
+        ok = np.flatnonzero(self.whole_seen[: self.n_whole] >= min_seen)
+        T = self.Gpix[ok].reshape(ok.size, -1)
+        best = (np.inf, None, None)
+        pad = h + reach
+        Mp, Fp = np.pad(mask, pad), np.pad(frame * mask, pad)
+        for y in range(y0 - reach, y0 + reach + 1):
+            for x in range(x0 - reach, x0 + reach + 1):
+                win = (slice(y + reach, y + reach + 2 * h + 1), slice(x + reach, x + reach + 2 * h + 1))
+                M = Mp[win].ravel()
+                F = Fp[win].ravel()
+                if M.sum() == 0:
+                    continue
+                err = (((T[:, M] - F[M]) ** 2).sum(1))
+                i = int(err.argmin())
+                if err[i] < best[0]:
+                    best = (float(err[i]), int(ok[i]), (y, x))
+        self.last_choice.append(best)
+        img = self.recall_pixels(best[1], best[2])
+        self.learn_on = learn
+        return np.where(mask, frame, img)
 
 
 class HabitAgent(ObjectAgent):
