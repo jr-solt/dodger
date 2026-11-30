@@ -565,9 +565,11 @@ class WholeObjectAgent(ObjectAgent):
     """
 
     def __init__(self, whole_win=13, max_whole=500, whole_new_at=0.85, whole_lr=0.02,
+                 whole_start=60000,
                  size_bins=16, size_step=0.5, size_sigma=0.5, size_weight=1.0, **kw):
         super().__init__(**kw)
         self.whole_win, self.max_whole, self.whole_new_at = whole_win, max_whole, whole_new_at
+        self.whole_start = whole_start      # parts settle first, then wholes grow
         self.whole_lr, self.size_bins, self.size_weight = whole_lr, size_bins, size_weight
         self.size_step, self.size_sigma = size_step, size_sigma    # in log2(cells)
         self.Wp = np.zeros((max_whole, self.max_obj + size_bins), np.float32)
@@ -665,7 +667,7 @@ class WholeObjectAgent(ObjectAgent):
             return B
         Bp = self._lit_map()
         g = self.n_pos
-        grow = self.learn_on and self.topdown and self.t > self.obj_start
+        grow = self.learn_on and self.topdown and self.t > getattr(self, "whole_start", 0)
         lw, lp = [], []
         for (r, c), edge, x, cells in self._descriptors(Bp):
             if self.n_whole:
