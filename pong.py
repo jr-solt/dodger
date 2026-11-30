@@ -20,6 +20,14 @@ reported score is always the real game return.
 Return reward (`--return-reward R`, a touch sense): +R each time our paddle sends
 the ball back (the ball turns from moving right to moving left at our side).
 
+Body sense (`--body`): the paddle touching the top or bottom edge, the same wall
+touch as in the ball world (context for the learned shift). Point reward
+(`--point-reward`, default 1) can be set apart from the touch reward.
+
+Denser optic lobe (`--stride 1`): patches every pixel instead of every 2, so the
+ball (0.8 px/step sideways, 0.4 up/down; a paddle move shifts the ego view 0.5 px)
+keeps its patch type and steps to the next cell instead of changing type in place.
+
 Egocentric view (`--ego`): the frame is re-centred vertically on our paddle (a
 fixed fixation on the agent's own body, nothing learned), like the camera in the
 ball world: a position in view then means "relative to me", and moving the
@@ -51,8 +59,10 @@ def _rows(obs, cols, color):
 
 
 class PongWorld:
-    def __init__(self, seed=0, ego=False, walls=True, graded=False, return_reward=0.0):
+    def __init__(self, seed=0, ego=False, walls=True, graded=False, return_reward=0.0,
+                 point_reward=1.0):
         self.ego, self.walls, self.paddle_y = ego, walls, 115.0
+        self.point_reward = point_reward
         self.graded, self.return_reward = graded, return_reward
         self.prev_bx, self.prev_dx, self.returns = None, 0.0, 0
         self.miss_ours = self.miss_opp = 80.0          # last ball-paddle distance
@@ -65,6 +75,13 @@ class PongWorld:
         self.n_actions = len(ACTIONS)
         self.episodes = []           # finished game returns
         self.ret = 0.0
+
+    def body(self):
+        """Wall touch (as in the ball world): our paddle at the top / bottom edge.
+        Order: left, right, up, down; left/right never touch."""
+        top, bot = self.paddle_y <= 39, self.paddle_y >= 189
+        return {"touch": np.array([0.0, 0.0, float(top), float(bot)]),
+                "pos": np.array([0.0, (self.paddle_y - 114) / 78])}
 
     def render(self, obs):
         if not self.ego:
@@ -123,6 +140,8 @@ class PongWorld:
             if r != 0:
                 d = self.miss_ours if r < 0 else self.miss_opp
                 r = float(np.sign(r) * np.clip((d - 8) / 60, 0.1, 1.0))
+        if r > 0:
+            r *= self.point_reward
         if self.return_reward and hit:
             r += self.return_reward
         done = term or trunc
@@ -136,12 +155,13 @@ class PongWorld:
 
 
 def run(agent, steps, seed, log_every=5000, ego=False, walls=True, graded=False,
-        return_reward=0.0):
-    world = PongWorld(seed, ego, walls, graded, return_reward)
+        return_reward=0.0, point_reward=1.0):
+    world = PongWorld(seed, ego, walls, graded, return_reward, point_reward)
+    body = getattr(agent, "body_on", False)
     frame, reward = world.reset(), 0.0
     t0 = time.time()
     for t in range(1, steps + 1):
-        a = agent.act(frame, reward)
+        a = agent.act(frame, reward, world.body()) if body else agent.act(frame, reward)
         frame, reward, info = world.step(a)
         if t % log_every == 0:
             last = world.episodes[-5:]
@@ -156,11 +176,11 @@ def main():
     import sys
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     from brain import RandomAgent
-    from imagine_brain import ImagineAgent, ObjectAgent, HabitAgent
+    from imagine_brain import ImagineAgent, ObjectAgent, HabitAgent, WholeObjectAgent
 
     p = argparse.ArgumentParser()
     p.add_argument("--random", action="store_true")
-    p.add_argument("--brain", choices=["imagine", "object", "habit"], default="object")
+    p.add_argument("--brain", choices=["imagine", "object", "habit", "whole"], default="object")
     p.add_argument("--steps", type=int, default=100000)
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--shift", choices=["builtin", "learned", "transitions"], default="learned")
@@ -178,21 +198,26 @@ def main():
     p.add_argument("--no-walls", action="store_true", help="ego view without the walls")
     p.add_argument("--graded", action="store_true", help="pain/reward scaled by miss distance")
     p.add_argument("--return-reward", type=float, default=0.0, help="reward when we return the ball")
+    p.add_argument("--point-reward", type=float, default=1.0, help="reward when we score a point")
+    p.add_argument("--body", action="store_true", help="wall touch (paddle at top/bottom edge)")
+    p.add_argument("--stride", type=int, default=2, help="patch spacing in pixels")
     p.add_argument("--out", default="results/pong")
     a = p.parse_args()
 
     if a.random:
         agent, tag = RandomAgent(n_actions=len(ACTIONS), seed=a.seed), "random"
     else:
-        cls = {"imagine": ImagineAgent, "object": ObjectAgent, "habit": HabitAgent}[a.brain]
+        cls = {"imagine": ImagineAgent, "object": ObjectAgent, "habit": HabitAgent,
+               "whole": WholeObjectAgent}[a.brain]
         agent = cls(n_actions=len(ACTIONS), shift_mode=a.shift, shared_error=a.shared_error,
                     chain=a.chain, chain_mode=a.chain_mode, delay=a.delay,
                     pretrain=a.pretrain, horizon=a.horizon, motion=a.motion,
                     freeze_shift=a.freeze_shift, max_types=a.max_types,
-                    refresh=a.refresh, seed=a.seed)
+                    refresh=a.refresh, body=a.body, stride=a.stride, seed=a.seed)
         tag = (f"{a.brain}_c{a.chain}_d{a.delay}_h{a.horizon}" + ("_motion" if a.motion else "")
                + ("_trans" if a.shift == "transitions" else "")
-               + ("_frozen" if a.freeze_shift else "") + (f"_T{a.max_types}" if a.max_types != 200 else ""))
+               + ("_frozen" if a.freeze_shift else "") + (f"_T{a.max_types}" if a.max_types != 200 else "")
+               + ("_body" if a.body else "") + (f"_stride{a.stride}" if a.stride != 2 else ""))
     if a.ego:
         tag += "_ego" + ("_nowalls" if a.no_walls else "")
     else:
@@ -201,8 +226,10 @@ def main():
         tag += "_graded"
     if a.return_reward:
         tag += f"_ret{a.return_reward}"
+    if a.point_reward != 1.0:
+        tag += f"_pt{a.point_reward}"
     eps = run(agent, a.steps, a.seed, ego=a.ego, walls=not a.no_walls, graded=a.graded,
-              return_reward=a.return_reward)
+              return_reward=a.return_reward, point_reward=a.point_reward)
     os.makedirs(a.out, exist_ok=True)
     with open(os.path.join(a.out, f"games_{tag}_s{a.seed}.csv"), "w", newline="") as fh:
         csv.writer(fh).writerows([("game", "return"), *enumerate(eps)])

@@ -32,7 +32,7 @@ class PatchAgent:
                  scene_new_at=0.8, scene_decay=0.6, scene_lr=0.05,
                  max_scenes=3000, motor_decay=0.8, eta=0.05, explore=0.05,
                  pretrain=20000, learn=True, reflex=0.0, reflex_white=0.06,
-                 centered=False, motion=False, seed=0):
+                 centered=False, motion=False, motion_trace=0.0, seed=0):
         self.rng = np.random.default_rng(seed)
         self.res = res
         self.patch, self.stride, self.grid = patch, stride, grid
@@ -42,7 +42,10 @@ class PatchAgent:
         self.patch_new_at, self.patch_lr, self.max_types = patch_new_at, patch_lr, max_types
         # motion: each patch also holds its pixels that just turned on / off, so a
         # moving ball gets a type per direction
-        self.motion, self.prev_frame = motion, None
+        # motion_trace > 0: compare with a fading trace of recent frames instead of
+        # the last frame only, so a slow object keeps a trail (its direction) even
+        # on steps it doesn't move a whole pixel
+        self.motion, self.prev_frame, self.motion_trace = motion, None, motion_trace
         self.T = np.zeros((max_types, patch * patch * (3 if motion else 1)))  # prototypes
         self.n_types = 0
         self.type_hits = np.zeros((max_types, 2))       # diagnostics: foe / food
@@ -81,7 +84,8 @@ class PatchAgent:
             prev = frame if self.prev_frame is None else self.prev_frame
             P = np.hstack([P, self._patches(np.clip(frame - prev, 0, 1)),
                            self._patches(np.clip(prev - frame, 0, 1))])
-            self.prev_frame = frame.copy()
+            tr = getattr(self, "motion_trace", 0.0)
+            self.prev_frame = np.maximum(frame, tr * prev) if tr else frame.copy()
         norms = np.linalg.norm(P, axis=1)
         live = np.flatnonzero(norms > 0)                # skip blank patches
         if live.size == 0:
