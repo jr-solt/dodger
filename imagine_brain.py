@@ -60,7 +60,8 @@ class ImagineAgent(PatchAgent):
                  shift_mode="builtin", reach=4, shift_lr=0.01, refresh=100,
                  trans_reach=2, freeze_shift=False,
                  shared_error=False, rw_lr=0.05, chain=0.0, chain_mode="global",
-                 chain_win=5, delay=1, **patch_kw):
+                 chain_win=5, delay=1, body=False, place_bins=7, body_lr=0.05,
+                 **patch_kw):
         super().__init__(mode="direct", feat_decay=feat_decay, explore=explore,
                          pretrain=pretrain, learn=learn, reflex=reflex, seed=seed,
                          **patch_kw)
@@ -95,6 +96,57 @@ class ImagineAgent(PatchAgent):
             self.KT = np.zeros((self.n_mot, M, M, len(self.Dt)), np.float32)
         self.B_prev = None                             # last frame's lit features (0/1)
         self.prev_action = None
+        self.body_on = body
+        if body:
+            self.init_body(place_bins, body_lr)
+
+    # --- body sense -------------------------------------------------------------
+    # Body nodes: wall touch (4 sides) + place (separate x and y population codes
+    # over the camera position). They join the visual features in the one shared
+    # value prediction, so "at the wall" can learn to predict pain like any sight.
+    # Body forward model (local LMS): Kb[m] predicts next body nodes from current
+    # ones after move m; Mw[m] predicts from touch whether move m will actually
+    # move the body (felt motion). Imagination uses both: a move into a wall is
+    # imagined as staying put, and the body's own future value is added.
+    def init_body(self, place_bins=7, body_lr=0.05):
+        self.place_bins, self.body_lr = place_bins, body_lr
+        nb = 4 + 2 * place_bins
+        self.bc = np.linspace(-1, 1, place_bins)
+        self.b = np.zeros(nb)
+        self.b_hist = []
+        self.wb_pain, self.wb_rew = np.zeros(nb), np.zeros(nb)
+        self.Kb = np.tile(np.eye(nb), (self.n_mot, 1, 1))
+        self.Mw = np.zeros((self.n_mot, 5))
+        self.Mw[:, 4] = 1.0                            # prior: moves move
+        self.b_prev = None
+
+    def encode_body(self, body):
+        s = (self.bc[1] - self.bc[0])
+        px = np.exp(-0.5 * ((body["pos"][0] - self.bc) / s) ** 2)
+        py = np.exp(-0.5 * ((body["pos"][1] - self.bc) / s) ** 2)
+        return np.concatenate([body["touch"], px, py])
+
+    def _learn_body(self, b_now, moved):
+        if self.b_prev is None or self.prev_action is None:
+            return
+        m, b = self.prev_action, self.b_prev
+        err = b_now - self.Kb[m] @ b
+        self.Kb[m] += self.body_lr * np.outer(err, b) / (b @ b + 1e-6)
+        x = np.append(b[:4], 1.0)
+        self.Mw[m] += self.body_lr * (moved - self.Mw[m] @ x) * x / (x @ x)
+
+    def body_scores(self, vis):
+        """Fold the body into imagined move scores."""
+        x = np.append(self.b[:4], 1.0)
+        p = np.clip(self.Mw @ x, 0, 1)                 # will move m actually move me?
+        s = p * vis + (1 - p) * vis[0]
+        vb = self.wb_rew - self.wb_pain
+        for m in range(self.n_mot):
+            bh = self.b
+            for _ in range(self.horizon):
+                bh = self.Kb[m] @ bh
+            s[m] += bh @ vb
+        return s
 
     def value(self, n):
         """Predicted reward - pain per (feature type, position)."""
@@ -238,13 +290,21 @@ class ImagineAgent(PatchAgent):
         n = self.n_feat_types()
         return np.einsum("kij,mkij->m", self.F[:n], self.VK[:, :n])
 
-    def act(self, frame, reward):
+    def act(self, frame, reward, body=None):
         self.t += 1
         F_old = None
+        body_on = getattr(self, "body_on", False) and body is not None
+        self._body_now = body_on
         if self.learn_on:
             self.F_hist.append(self.F.copy())
             self.F_hist = self.F_hist[-self.delay:]
             F_old = self.F_hist[-1]
+            if body_on:
+                self.b_hist = (self.b_hist + [self.b.copy()])[-self.delay:]
+        if body_on:
+            self.b = self.encode_body(body)
+            if self.learn_on:
+                self._learn_body(self.b, body["moved"])
         B = self.feature_map(frame)
         self.F *= self.feat_decay
         np.maximum(self.F, B, out=self.F)
@@ -259,6 +319,8 @@ class ImagineAgent(PatchAgent):
 
         action = self.decide(frame)
         self.prev_action = action
+        if body_on:
+            self.b_prev = self.b.copy()
         return action
 
     def _learn_outcomes(self, F_old, reward):
@@ -285,11 +347,19 @@ class ImagineAgent(PatchAgent):
         if self.shared_error:
             # one prediction from the whole lit pattern; every lit feature is
             # corrected by the same broadcast error (Rescorla-Wagner / NLMS)
-            norm = (Fi * Fi).sum() + 1e-6
-            for w, out in ((self.w_pain, pain), (self.w_rew, rew)):
-                target = out + (boot * (Fi_next * w[:n]).sum() if boot else 0.0)
-                err = target - (Fi * w[:n]).sum()
+            body = getattr(self, "_body_now", False)
+            if body:
+                bm = self.b_hist + [self.b]
+                bi, bi_next = (bm[0], bm[1]) if len(bm) > self.delay else (bm[-2], bm[-1])
+            norm = (Fi * Fi).sum() + (bi @ bi if body else 0.0) + 1e-6
+            for w, wb, out in ((self.w_pain, getattr(self, "wb_pain", None), pain),
+                               (self.w_rew, getattr(self, "wb_rew", None), rew)):
+                nxt = (Fi_next * w[:n]).sum() + (bi_next @ wb if body else 0.0)
+                target = out + (boot * nxt if boot else 0.0)
+                err = target - (Fi * w[:n]).sum() - (bi @ wb if body else 0.0)
                 w[:n] += self.rw_lr * err * Fi / norm
+                if body:
+                    wb += self.rw_lr * err * bi / norm
         else:
             for w, out in ((self.w_pain, pain), (self.w_rew, rew)):
                 target = out + (boot * (F_now * w[:n]).sum() / max(F_now.sum(), 1e-6)
@@ -316,10 +386,16 @@ class ImagineAgent(PatchAgent):
             return forced
         if self.t <= self.pretrain or self.rng.random() < self.explore:
             return int(self.rng.integers(self.n_mot))
-        s = self.imagine()
+        s = self.scores()
         self.last_scores = s
         best = np.flatnonzero(s >= s.max() - 1e-12)
         return int(self.rng.choice(best))
+
+    def scores(self):
+        s = self.imagine()
+        if getattr(self, "_body_now", False):
+            s = self.body_scores(s)
+        return s
 
 
 def save_outcome_maps(agent, path):
@@ -872,10 +948,10 @@ class HabitAgent(ObjectAgent):
                 keep.append([key, move, left - 1])
         self.pending = keep if reward == 0 else []
 
-    def act(self, frame, reward):
+    def act(self, frame, reward, body=None):
         if self.habits_on and self.learn_on:
             self._settle(reward)
-        return super().act(frame, reward)
+        return super().act(frame, reward, body)
 
     def decide(self, frame):
         forced = self._reflex_move(frame)
@@ -894,7 +970,7 @@ class HabitAgent(ObjectAgent):
                 return move
         if not self.use_imagination:
             return int(self.rng.integers(self.n_mot))
-        s = self.imagine()
+        s = self.scores()
         self.last_scores = s
         self.n_imagined += 1
         best = np.flatnonzero(s >= s.max() - 1e-12)

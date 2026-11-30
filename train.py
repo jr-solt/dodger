@@ -27,14 +27,14 @@ MODES = ["random", "reflex", "learn", "learn+reflex"]
 
 
 def make_agent(mode, seed, reflex_strength, brain="old", pretrain=20000,
-               patch_mode="direct", shift="builtin", shared_error=False, chain=0.0, chain_mode="global", delay=1, horizon=4, motion=False, **kw):
+               patch_mode="direct", shift="builtin", shared_error=False, chain=0.0, chain_mode="global", delay=1, horizon=4, motion=False, body=False, **kw):
     if mode == "random":
         return RandomAgent(seed=seed)
     if brain in ("imagine", "object", "whole", "habit"):
         cls = {"imagine": ImagineAgent, "object": ObjectAgent, "whole": WholeObjectAgent,
                "habit": HabitAgent}[brain]
         return cls(reflex=1.0 if "reflex" in mode else 0.0, shift_mode=shift,
-                   shared_error=shared_error, chain=chain, chain_mode=chain_mode, delay=delay, horizon=horizon, motion=motion, learn="learn" in mode,
+                   shared_error=shared_error, chain=chain, chain_mode=chain_mode, delay=delay, horizon=horizon, motion=motion, body=body, learn="learn" in mode,
                    pretrain=pretrain, seed=seed)
     if brain == "patch":
         return PatchAgent(reflex=1.0 if "reflex" in mode else 0.0, mode=patch_mode,
@@ -70,7 +70,8 @@ def run(mode, steps, seed, window, reflex_strength, gif_path=None, gif_last=400,
     frames = []
     t0 = time.time()
     for t in range(1, steps + 1):
-        a = agent.act(frame, reward)
+        a = agent.act(frame, reward, world.body()) if getattr(agent, "body_on", False) \
+            else agent.act(frame, reward)
         frame, reward, info = world.step(a)
         if relief:                      # a foe that passes without hitting = reward
             reward += info["arrived"] - info["hits"]
@@ -163,6 +164,8 @@ def main():
                    help="imagine/object/habit: link outcomes to the map this many frames earlier")
     p.add_argument("--horizon", type=int, default=4, help="imagine/object/habit: frames imagined ahead")
     p.add_argument("--motion", action="store_true", help="imagine/object/habit: patches also see on/off pixels")
+    p.add_argument("--body", action="store_true",
+                   help="imagine/object/whole/habit: body senses (wall touch, place, felt motion)")
     p.add_argument("--pretrain", type=int, default=20000,
                    help="grow brain: steps of watching only (random moves, no links)")
     p.add_argument("--modes", nargs="+", choices=MODES, help="subset for --compare")
@@ -194,6 +197,7 @@ def main():
         agent_kw["delay"] = args.delay
         agent_kw["horizon"] = args.horizon
         agent_kw["motion"] = args.motion
+        agent_kw["body"] = args.body
     relief = (args.relief or args.brain == "opacity") and not args.no_relief
     curves = {}
     for m in modes:

@@ -40,6 +40,7 @@ class BallWorld:
 
     def reset(self):
         self.cam = np.zeros(2)
+        self.moved = 0.0
         self.balls = []  # list of [pos(3), vel(3), is_food]
         self.t = 0
         return self.render()
@@ -52,9 +53,20 @@ class BallWorld:
         is_food = self.rng.random() < self.food_frac
         self.balls.append([np.array([*start_xy, self.far]), vel, is_food])
 
+    def body(self):
+        """Body senses (not vision): where the camera is (proprioception, scaled
+        to [-1, 1]), wall touch on each side (left, right, up, down), and whether
+        the last move actually moved it (felt motion)."""
+        a = self.arena - 1e-9
+        touch = np.array([self.cam[0] <= -a, self.cam[0] >= a,
+                          self.cam[1] <= -a, self.cam[1] >= a], dtype=float)
+        return {"pos": self.cam / self.arena, "touch": touch, "moved": self.moved}
+
     def step(self, action):
+        old = self.cam.copy()
         self.cam = np.clip(self.cam + ACTIONS[action] * self.move_step,
                            -self.arena, self.arena)
+        self.moved = float(not np.allclose(old, self.cam))
         hits = arrived = eaten = food_arrived = 0
         alive = []
         for ball in self.balls:
