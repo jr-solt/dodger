@@ -16,6 +16,9 @@ opponent's paddle: clip((distance - 8 px) / 60 px, 0.1, 1). This is shaping: it
 uses more than the game score, so it must be disclosed when comparing. The
 reported score is always the real game return.
 
+Return reward (`--return-reward R`, shaping too): +R each time our paddle sends
+the ball back (the ball turns from moving right to moving left at our side).
+
 Egocentric view (`--ego`): the frame is re-centred vertically on our paddle (a
 fixed fixation on the agent's own body, nothing learned), like the camera in the
 ball world: a position in view then means "relative to me", and moving the
@@ -47,9 +50,10 @@ def _rows(obs, cols, color):
 
 
 class PongWorld:
-    def __init__(self, seed=0, ego=False, walls=True, graded=False):
+    def __init__(self, seed=0, ego=False, walls=True, graded=False, return_reward=0.0):
         self.ego, self.walls, self.paddle_y = ego, walls, 115.0
-        self.graded = graded
+        self.graded, self.return_reward = graded, return_reward
+        self.prev_bx, self.prev_dx, self.returns = None, 0.0, 0
         self.miss_ours = self.miss_opp = 80.0          # last ball-paddle distance
         import gymnasium as gym
         import ale_py
@@ -83,11 +87,20 @@ class PongWorld:
         return self.render(obs)
 
     def _track(self, obs):
-        """Remember how far the ball was from each paddle as it reached it."""
+        """Remember how far the ball was from each paddle as it reached it.
+        Returns True when our paddle just sent the ball back."""
         ys, xs = np.nonzero(np.all(obs[34:194] == BALL, axis=2))
         if not ys.size:
-            return
+            self.prev_bx, self.prev_dx = None, 0.0
+            return False
         by, bx = 34 + ys.mean(), xs.mean()
+        hit = False
+        if self.prev_bx is not None:
+            dx = bx - self.prev_bx
+            hit = self.prev_dx > 0 and dx < 0 and bx > 110
+            if dx != 0:
+                self.prev_dx = dx
+        self.prev_bx = bx
         if bx >= 136:
             py = _rows(obs, slice(140, 144), PADDLE)
             if py is not None:
@@ -96,15 +109,21 @@ class PongWorld:
             py = _rows(obs, slice(16, 20), OPP)
             if py is not None:
                 self.miss_opp = abs(by - py)
+        return hit
 
     def step(self, action):
         obs, r, term, trunc, _ = self.env.step(ACTIONS[action])
         self.ret += r
+        if self.graded or self.return_reward:
+            hit = self._track(obs)
+            if hit:
+                self.returns += 1
         if self.graded:
-            self._track(obs)
             if r != 0:
                 d = self.miss_ours if r < 0 else self.miss_opp
                 r = float(np.sign(r) * np.clip((d - 8) / 60, 0.1, 1.0))
+        if self.return_reward and hit:
+            r += self.return_reward
         done = term or trunc
         if done:
             self.episodes.append(self.ret)
@@ -115,8 +134,9 @@ class PongWorld:
         return frame, float(r), {"done": done}
 
 
-def run(agent, steps, seed, log_every=5000, ego=False, walls=True, graded=False):
-    world = PongWorld(seed, ego, walls, graded)
+def run(agent, steps, seed, log_every=5000, ego=False, walls=True, graded=False,
+        return_reward=0.0):
+    world = PongWorld(seed, ego, walls, graded, return_reward)
     frame, reward = world.reset(), 0.0
     t0 = time.time()
     for t in range(1, steps + 1):
@@ -126,6 +146,7 @@ def run(agent, steps, seed, log_every=5000, ego=False, walls=True, graded=False)
             last = world.episodes[-5:]
             avg = f"{np.mean(last):+6.1f}" if last else "   n/a"
             print(f"step {t:>7}  games {len(world.episodes):>3}  last-5 return {avg}  "
+                  f"returns {world.returns:>4}  "
                   f"(in progress {world.ret:+.0f})  {time.time() - t0:5.0f}s", flush=True)
     return world.episodes
 
@@ -155,6 +176,7 @@ def main():
     p.add_argument("--ego", action="store_true", help="view centred on our paddle")
     p.add_argument("--no-walls", action="store_true", help="ego view without the walls")
     p.add_argument("--graded", action="store_true", help="pain/reward scaled by miss distance")
+    p.add_argument("--return-reward", type=float, default=0.0, help="reward when we return the ball")
     p.add_argument("--out", default="results/pong")
     a = p.parse_args()
 
@@ -176,7 +198,10 @@ def main():
         tag += "_raw"
     if a.graded:
         tag += "_graded"
-    eps = run(agent, a.steps, a.seed, ego=a.ego, walls=not a.no_walls, graded=a.graded)
+    if a.return_reward:
+        tag += f"_ret{a.return_reward}"
+    eps = run(agent, a.steps, a.seed, ego=a.ego, walls=not a.no_walls, graded=a.graded,
+              return_reward=a.return_reward)
     os.makedirs(a.out, exist_ok=True)
     with open(os.path.join(a.out, f"games_{tag}_s{a.seed}.csv"), "w", newline="") as fh:
         csv.writer(fh).writerows([("game", "return"), *enumerate(eps)])
