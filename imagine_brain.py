@@ -60,7 +60,7 @@ class ImagineAgent(PatchAgent):
                  shift_mode="builtin", reach=4, shift_lr=0.01, refresh=100,
                  trans_reach=2, freeze_shift=False,
                  shared_error=False, rw_lr=0.05, chain=0.0, chain_mode="global",
-                 chain_win=5, delay=1, body=False, place_bins=7, body_lr=0.05,
+                 chain_win=5, delay=1, body=False, place_bins=0, body_value=True, body_lr=0.05,
                  **patch_kw):
         super().__init__(mode="direct", feat_decay=feat_decay, explore=explore,
                          pretrain=pretrain, learn=learn, reflex=reflex, seed=seed,
@@ -98,7 +98,7 @@ class ImagineAgent(PatchAgent):
         self.prev_action = None
         self.body_on = body
         if body:
-            self.init_body(place_bins, body_lr)
+            self.init_body(place_bins, body_lr, body_value)
 
     # --- body sense -------------------------------------------------------------
     # Body nodes: wall touch (4 sides) + place (separate x and y population codes
@@ -108,8 +108,8 @@ class ImagineAgent(PatchAgent):
     # ones after move m; Mw[m] predicts from touch whether move m will actually
     # move the body (felt motion). Imagination uses both: a move into a wall is
     # imagined as staying put, and the body's own future value is added.
-    def init_body(self, place_bins=7, body_lr=0.05):
-        self.place_bins, self.body_lr = place_bins, body_lr
+    def init_body(self, place_bins=0, body_lr=0.05, body_value=True):
+        self.place_bins, self.body_lr, self.body_value = place_bins, body_lr, body_value
         nb = 4 + 2 * place_bins
         self.bc = np.linspace(-1, 1, place_bins)
         self.b = np.zeros(nb)
@@ -121,6 +121,8 @@ class ImagineAgent(PatchAgent):
         self.b_prev = None
 
     def encode_body(self, body):
+        if self.place_bins == 0:
+            return np.asarray(body["touch"], float)
         s = (self.bc[1] - self.bc[0])
         px = np.exp(-0.5 * ((body["pos"][0] - self.bc) / s) ** 2)
         py = np.exp(-0.5 * ((body["pos"][1] - self.bc) / s) ** 2)
@@ -140,6 +142,8 @@ class ImagineAgent(PatchAgent):
         x = np.append(self.b[:4], 1.0)
         p = np.clip(self.Mw @ x, 0, 1)                 # will move m actually move me?
         s = p * vis + (1 - p) * vis[0]
+        if not self.body_value:
+            return s
         vb = self.wb_rew - self.wb_pain
         for m in range(self.n_mot):
             bh = self.b
@@ -347,7 +351,7 @@ class ImagineAgent(PatchAgent):
         if self.shared_error:
             # one prediction from the whole lit pattern; every lit feature is
             # corrected by the same broadcast error (Rescorla-Wagner / NLMS)
-            body = getattr(self, "_body_now", False)
+            body = getattr(self, "_body_now", False) and self.body_value
             if body:
                 bm = self.b_hist + [self.b]
                 bi, bi_next = (bm[0], bm[1]) if len(bm) > self.delay else (bm[-2], bm[-1])
