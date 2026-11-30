@@ -151,6 +151,7 @@ Outputs go to `results/` (or `results/<task>/`, or `--out`): `hit_rate.png`,
 ## Next
 
 - See [TODO.md](TODO.md): object permanence, strategy layer (stay off walls).
+- End goal, [PLAN.md](PLAN.md): wire up input, output and motivation; everything else grows (on error), is pruned, and pays a cost.
 - Commit to food earlier (valued from z ≈ 5 now); try the current best on dodge and with habits.
 - Pong: relation nodes ("object at offset d from my paddle"), or stabilise the egocentric learning; more seeds.
 - Multi-step learned shift, more seeds, 64×64 eye with rescaled patches.

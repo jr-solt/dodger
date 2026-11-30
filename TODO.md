@@ -24,3 +24,9 @@ from hand-built modules (no ball tracker, no wall rule).
      - slower learning for always-on nodes;
      - a longer chain, so small but steady differences can accumulate.
    - See FINDINGS section 14.
+
+## Later: the end goal
+
+See [PLAN.md](PLAN.md). Fix only input, output and motivation. Everything in between
+grows on persistent prediction error, is pruned when it doesn't help, and pays a
+metabolic cost. First test: grow the wall contexts instead of hand-making them.
