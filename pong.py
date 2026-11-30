@@ -116,6 +116,7 @@ def main():
     p.add_argument("--motion", action="store_true", help="patches also see on/off pixels")
     p.add_argument("--freeze-shift", action="store_true", help="learn the shift only while watching")
     p.add_argument("--max-types", type=int, default=200, help="patch type cap")
+    p.add_argument("--refresh", type=int, default=100, help="steps between imagination refreshes")
     p.add_argument("--ego", action="store_true", help="view centred on our paddle")
     p.add_argument("--no-walls", action="store_true", help="ego view without the walls")
     p.add_argument("--out", default="results/pong")
@@ -128,12 +129,15 @@ def main():
         agent = cls(n_actions=len(ACTIONS), shift_mode=a.shift, shared_error=a.shared_error,
                     chain=a.chain, chain_mode=a.chain_mode, delay=a.delay,
                     pretrain=a.pretrain, horizon=a.horizon, motion=a.motion,
-                    freeze_shift=a.freeze_shift, max_types=a.max_types, seed=a.seed)
+                    freeze_shift=a.freeze_shift, max_types=a.max_types,
+                    refresh=a.refresh, seed=a.seed)
         tag = (f"{a.brain}_c{a.chain}_d{a.delay}_h{a.horizon}" + ("_motion" if a.motion else "")
                + ("_trans" if a.shift == "transitions" else "")
                + ("_frozen" if a.freeze_shift else "") + (f"_T{a.max_types}" if a.max_types != 200 else ""))
     if a.ego:
         tag += "_ego" + ("_nowalls" if a.no_walls else "")
+    else:
+        tag += "_raw"
     eps = run(agent, a.steps, a.seed, ego=a.ego, walls=not a.no_walls)
     os.makedirs(a.out, exist_ok=True)
     with open(os.path.join(a.out, f"games_{tag}_s{a.seed}.csv"), "w", newline="") as fh:
