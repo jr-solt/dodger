@@ -1,16 +1,26 @@
 # To do
 
-1. **Object permanence.** Keep a ball's identity (food or foe) and rough position after
-   it leaves the view.
+Both must **emerge** from generic, local mechanisms that work for any node, not
+from hand-built modules (no ball tracker, no wall rule).
+
+1. **Object permanence.** A ball that leaves the view should still exist in the brain.
    - Why: 46 of 47 foe hits came from foes seen clearly a few frames before, then
      forgotten. Feature opacity fades by 0.6 per frame, so they were gone within about
      3 frames. They came back as an ambiguous edge.
+   - Generic route: the brain already predicts (learned shift, top-down completion of
+     hidden parts). Let prediction keep activity alive where input is missing, on an
+     internal map wider than the eye. An object sliding past the edge then keeps
+     existing because it is predicted, not because it is tracked.
    - See FINDINGS section 14.
-2. **Strategy layer.** A slower layer on top of the others that learns long-run
-   policies from outcomes per context, e.g. "don't sit at the walls or in corners".
+2. **Strategies** (e.g. "don't sit at the walls or in corners"). These should come out
+   of the same value learning applied to all senses (vision and body) over longer time
+   scales.
    - Why: the agent now imagines blocked moves correctly, but still spends about 30%
      of its time at walls (16% of foes hit there vs 9% in the open).
-   - Putting body nodes into the per-frame value hurt (place nodes became "being here
-     is good"). The strategy layer needs longer windows and must compare against a
-     baseline.
+   - What failed: body nodes in the per-frame value. Place nodes became "being here is
+     good", because value was confounded with where the agent already was.
+   - Generic fixes to try:
+     - value relative to a running baseline (what's better than usual here);
+     - slower learning for always-on nodes;
+     - a longer chain, so small but steady differences can accumulate.
    - See FINDINGS section 14.
