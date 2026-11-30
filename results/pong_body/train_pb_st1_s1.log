@@ -1,0 +1,24 @@
+A.L.E: Arcade Learning Environment (version 0.12.1+8a8fafb)
+[Powered by Stella]
+step    5000  games   5  last-5 return  -21.0  returns   17  (in progress -3)     46s
+step   10000  games  10  last-5 return  -20.6  returns   27  (in progress -17)    129s
+step   15000  games  15  last-5 return  -20.2  returns   44  (in progress -16)    230s
+step   20000  games  20  last-5 return  -19.8  returns   66  (in progress -7)    341s
+step   25000  games  26  last-5 return  -21.0  returns   73  (in progress -7)    492s
+step   30000  games  32  last-5 return  -20.8  returns   84  (in progress +0)    648s
+step   35000  games  38  last-5 return  -21.0  returns   88  (in progress -4)    805s
+step   40000  games  44  last-5 return  -21.0  returns   88  (in progress -16)    966s
+step   45000  games  51  last-5 return  -21.0  returns   92  (in progress +0)   1128s
+step   50000  games  57  last-5 return  -21.0  returns   95  (in progress -6)   1289s
+step   55000  games  63  last-5 return  -21.0  returns  103  (in progress -4)   1448s
+step   60000  games  69  last-5 return  -21.0  returns  112  (in progress +0)   1615s
+step   65000  games  74  last-5 return  -20.8  returns  126  (in progress -9)   1777s
+step   70000  games  80  last-5 return  -20.8  returns  133  (in progress -7)   1943s
+step   75000  games  86  last-5 return  -21.0  returns  139  (in progress -9)   2111s
+step   80000  games  92  last-5 return  -21.0  returns  141  (in progress -17)   2285s
+step   85000  games  98  last-5 return  -20.6  returns  156  (in progress +0)   2461s
+step   90000  games 102  last-5 return  -19.8  returns  181  (in progress -5)   2639s
+step   95000  games 107  last-5 return  -20.8  returns  194  (in progress -11)   2812s
+step  100000  games 112  last-5 return  -19.4  returns  215  (in progress -6)   2982s
+
+whole_c0.9_d3_h4_motion_body_stride1_ego_nowalls_ret0.1 seed 1: 112 games, mean return of last 10 -20.1  (random -20.7, human 14.6)

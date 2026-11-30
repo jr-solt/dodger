@@ -436,6 +436,35 @@ DrQ −8.5, SPR −5.9, SimPLe +12.8, EfficientZero +20.1; human 14.6.
     neither the score nor these senses teach, and the per-type value can't tell an
     edge hit from a centre hit.
 
+- **The forage agent on Pong** (`results/pong_body/`; whole brain, chain 0.9, delay 3,
+  learned shift, motion, ego view without walls; 100k steps, seeds 0/1):
+  - **Senses:** paddle-at-edge touch (`--body`, the wall sense from section 14). Ball
+    contact = food (+0.1). Our point +1, their point −1 (point reward 10× the touch).
+  - **Vision fix (`--stride 1`):**
+    - In the ego view, everything moves less than one pixel per step: the ball 0.8 px
+      sideways and 0.4 px up/down, and a paddle move shifts the view 0.5 px. With
+      patches every 2 px the ball changes type in place.
+    - After 6k steps of watching, the learned ball drift was 0.07 px/step with 2-px
+      patches, against 0.32 with 1-px patches, which also points the right way (true
+      0.8).
+    - A fading motion trail made it worse (0.04 px/step), because the trail changes a
+      patch's type every step.
+    - The cost is about 3× slower runs.
+
+  | Patch spacing | Last 10 games (s0 / s1) | Best 10 games | Returns per 10k steps: 20–30k → 40–80k → 90–100k |
+  |---|---|---|---|
+  | 2 px | −21.0 / −21.0 | −20.4 / −20.0 | 14, 3 → 2–11 → 3–7 |
+  | **1 px** | **−20.2 / −20.1** | −19.5 / −19.5 | 18, 18 → 2–21 → **23, 34** |
+  | (random) | −20.7 | | ~32 |
+
+  - **Both collapse once acting starts at 20k steps.** Returns drop well below random.
+    With 2-px patches they never recover. With 1-px patches they climb back to about
+    random by 90–100k steps and are still rising.
+  - The vision fix is necessary but not enough within 100k steps. Points stay near
+    −20, with single games of −13 and −17.
+  - Earlier, the imagine brain with type transitions, graded pain and touch 0.3
+    reached 85 returns per 10k, but also −20.
+
 ### 12. Top-down feedback: imagining from a cue (`ObjectAgent`, `results/recall/`)
 
 Seeing runs pixels → patch types → object nodes. Recall runs the other way, through
