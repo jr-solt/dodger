@@ -1,0 +1,70 @@
+{
+ "seed": 1,
+ "objects": 300,
+ "tested": 257,
+ "recall_corr_own": 0.895,
+ "recall_corr_other": 0.521,
+ "recall_rank1": 0.311,
+ "chance_rank1": 0.004,
+ "good_cue": [
+  [
+   108,
+   0.007,
+   0.97
+  ],
+  [
+   197,
+   0.007,
+   0.93
+  ],
+  [
+   155,
+   0.006,
+   1.0
+  ],
+  [
+   107,
+   0.006,
+   1.0
+  ],
+  [
+   70,
+   0.006,
+   1.0
+  ]
+ ],
+ "bad_cue": [
+  [
+   267,
+   -0.005,
+   0.0
+  ],
+  [
+   82,
+   -0.005,
+   0.0
+  ],
+  [
+   195,
+   -0.004,
+   0.0
+  ],
+  [
+   95,
+   -0.003,
+   0.0
+  ],
+  [
+   93,
+   -0.002,
+   0.0
+  ]
+ ],
+ "good_cue_food": 0.98,
+ "bad_cue_food": 0.0,
+ "completion_corr": 0.329,
+ "completion_kind_acc_food": 0.0,
+ "completion_kind_acc_foe": 0.503,
+ "completion_hidden_px_recovered": 0.487,
+ "completion_false_px": 0.059
+}

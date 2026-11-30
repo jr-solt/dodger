@@ -436,6 +436,45 @@ DrQ −8.5, SPR −5.9, SimPLe +12.8, EfficientZero +20.1; human 14.6.
     neither the score nor these senses teach, and the per-type value can't tell an
     edge hit from a centre hit.
 
+### 12. Top-down feedback: imagining from a cue (`ObjectAgent`, `results/recall/`)
+
+Seeing runs pixels → patch types → object nodes. Recall runs the other way, through
+separate feedback synapses learned by co-firing (on by default, `topdown=True`; no
+effect on behaviour, ~15% slower):
+- object → patch types: `G[o, k, dy, dx]` = how often type k is lit at offset (dy, dx)
+  from where object o is lit (running mean);
+- patch type → pixels: `Tdown[k]` = mean pixels of the patches type k lit on.
+
+Lighting object nodes alone (`agent.recall(cue)`) runs down to a pixel image.
+A cue can be an object, or a value: `cue_value(+1)` = "something good" (the most
+valued objects), `cue_value(-1)` = "something bad". `complete(frame, mask)` lets the
+objects lit by a partial view fill in the unseen part.
+
+Forage object brain (chain 0.9, delay 3, 100k steps; forage score +0.73/+0.74, as
+without feedback), 2 seeds:
+
+| Test | s0 | s1 |
+|---|---|---|
+| Recall vs what that object really looks like (corr, ~240 objects) | 0.90 | 0.90 |
+| … vs what other objects look like | 0.52 | 0.52 |
+| Recall picks out its own object among all (rank-1; chance 0.4%) | 28% | 31% |
+| "Imagine something good": top 5 objects that are food | 100% | 98% |
+| "Imagine something bad": top 5 objects that are food | 4% | 0% |
+| Half-hidden ball: hidden pixels filled in / false pixels | 47% / 6% | 49% / 6% |
+| … filled-in half closer to its own kind than to the other (food / foe) | 0% / 62% | 0% / 50% |
+
+- Recall from a cue works: each object node recalls its own typical view, and a
+  value cue recalls food or foes correctly. It is the brain's first internally driven
+  image.
+- The images are blurry averages, and completion never restores a ring's hole: a
+  hidden half is always filled as solid. Object nodes are local parts, lit wherever
+  their bag of patch types matches, not centred on the ball, so what lies around them
+  averages over sizes and positions. Sharpening (one type per position) and longer
+  settling (feeding the completed image back in) didn't fix it: the hole stayed lost and
+  settling overfilled (false pixels 6% → 25–47%).
+- Next: object nodes centred on the whole ball (a canonical frame), or feedback
+  conditioned on two objects at once, would keep the shape.
+
 ## Open problems / next steps
 
 - **Pong:** learning is unstable in the egocentric view and absent in the normal view
@@ -443,6 +482,8 @@ DrQ −8.5, SPR −5.9, SimPLe +12.8, EfficientZero +20.1; human 14.6.
   thing that moves when I move"), or stabilising the egocentric learning. Needs more seeds,
   and probably a value that keeps discriminating once play improves.
 
+- **Top-down shape:** recall from a cue works but blurs; completion loses ring holes
+  (section 12). Needs object nodes in a frame centred on the whole object.
 - **Earlier commitment.** Food is valued from z ≈ 5 onward, not from 8–14 (at z ≥ 11
   a ring is under 1.5 px and looks like a disk, so that part is the eye's limit).
 - **Habits** on top of the current best (they added nothing with the chain alone).

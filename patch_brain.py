@@ -34,6 +34,7 @@ class PatchAgent:
                  pretrain=20000, learn=True, reflex=0.0, reflex_white=0.06,
                  centered=False, motion=False, seed=0):
         self.rng = np.random.default_rng(seed)
+        self.res = res
         self.patch, self.stride, self.grid = patch, stride, grid
         self.n_pos = (res - patch) // stride + 1
         # region index of each patch position along one axis
@@ -85,6 +86,7 @@ class PatchAgent:
         live = np.flatnonzero(norms > 0)                # skip blank patches
         if live.size == 0:
             self.lit_types = self.lit_pos = np.zeros(0, int)
+            self.lit_raw = np.zeros((0, self.patch * self.patch))
             return np.zeros(0, int)
         X = P[live] / norms[live, None]
         if self.n_types:
@@ -108,6 +110,7 @@ class PatchAgent:
         pos = live[ok]
         types = best[ok]
         self.lit_types, self.lit_pos = types, pos
+        self.lit_raw = P[pos, : self.patch * self.patch]  # raw pixels of lit patches
         ry, rx = self.region[pos // self.n_pos], self.region[pos % self.n_pos]
         return np.unique(types * self.grid * self.grid + ry * self.grid + rx)
 

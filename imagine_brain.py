@@ -46,6 +46,7 @@ Phases: for `pretrain` steps the agent only watches (random moves); patch types
 grow and outcome links already learn.
 """
 import numpy as np
+from numpy.lib.stride_tricks import sliding_window_view
 
 from patch_brain import PatchAgent
 
@@ -347,10 +348,14 @@ class ObjectAgent(ImagineAgent):
     by every position; they only start growing after `obj_start` steps, once the
     patch vocabulary has settled. Outcome links and the learned shift then work on
     (object type, position).
+
+    Top-down feedback (`topdown`): separate object -> patch type -> pixel synapses,
+    learned by co-firing, let a cue alone light an image (`recall`, `cue_value`,
+    `complete`).
     """
 
     def __init__(self, obj_win=7, obj_new_at=0.6, obj_lr=0.02, max_obj=300,
-                 obj_start=5000, **kw):
+                 obj_start=5000, topdown=True, td_lr=0.01, **kw):
         self.obj_win, self.obj_new_at, self.obj_lr = obj_win, obj_new_at, obj_lr
         self.obj_start = obj_start
         self.max_obj = max_obj
@@ -358,6 +363,116 @@ class ObjectAgent(ImagineAgent):
         self.O = np.zeros((max_obj, self.max_types))   # object prototypes (unit)
         self.n_obj = 0
         self.lit_obj = self.lit_obj_pos = np.zeros(0, int)
+        self.topdown, self.td_lr = topdown, td_lr
+        if topdown:
+            self.init_topdown()
+
+    # --- top-down feedback ----------------------------------------------------
+    # Separate feedback synapses, learned by co-firing like the forward ones:
+    #   object -> patch types: G[o, k, dy, dx] ~ P(type k lit at offset (dy, dx)
+    #                          from where object o is lit)
+    #   patch type -> pixels : Tdown[k] ~ mean pixels of the patches k lit on
+    # Lighting an object node alone (a cue) then runs down to a pixel image.
+    def init_topdown(self):
+        self.topdown = True
+        self.td_lr = getattr(self, "td_lr", 0.01)
+        w = self.obj_win
+        self.Tdown = np.zeros((self.max_types, self.patch * self.patch), np.float32)
+        self.G = np.zeros((self.max_obj, self.max_types, w, w), np.float32)
+        self.td_seen = np.zeros(self.max_obj)          # frames each object was learned on
+
+    def _windows(self, Bp, r, c):
+        """Patch-type maps (n, w, w) around grid positions (r, c)."""
+        h = self.obj_win // 2
+        P = np.pad(Bp, ((0, 0), (h, h), (h, h)))
+        W = sliding_window_view(P, (self.obj_win, self.obj_win), axis=(1, 2))
+        return W[:, r, c].transpose(1, 0, 2, 3)
+
+    def _learn_topdown(self, Bp):
+        lr, n = self.td_lr, Bp.shape[0]
+        k, inv = np.unique(self.lit_types, return_inverse=True)
+        H = np.zeros((k.size, inv.size), np.float32)   # which lit patch -> which type
+        H[inv, np.arange(inv.size)] = 1.0
+        H /= H.sum(1, keepdims=True)
+        self.Tdown[k] += lr * (H @ self.lit_raw - self.Tdown[k])
+        if self.lit_obj.size == 0:
+            return
+        g = self.n_pos
+        X = self._windows(Bp, self.lit_obj_pos // g, self.lit_obj_pos % g)
+        o, inv = np.unique(self.lit_obj, return_inverse=True)
+        H = np.zeros((o.size, inv.size), np.float32)
+        H[inv, np.arange(inv.size)] = 1.0
+        H /= H.sum(1, keepdims=True)
+        mean = (H @ X.reshape(inv.size, -1).astype(np.float32)).reshape(o.size, *X.shape[1:])
+        self.G[o, :n] += lr * (mean - self.G[o, :n])
+        self.td_seen[o] += 1
+
+    def type_map(self, cue, at=None):
+        """Top-down: light object nodes (cue: {object: strength}) at grid position
+        `at` (default centre) and return the patch-type activations (n, g, g)."""
+        g, n, h = self.n_pos, self.n_types, self.obj_win // 2
+        r, c = at if at is not None else (g // 2, g // 2)
+        A = np.zeros((n, g + 2 * h, g + 2 * h))
+        for o, s in cue.items():
+            np.maximum(A[:, r:r + 2 * h + 1, c:c + 2 * h + 1], s * self.G[o, :n],
+                       out=A[:, r:r + 2 * h + 1, c:c + 2 * h + 1])
+        return A[:, h:h + g, h:h + g]
+
+    def render_types(self, A, sharp=0.0):
+        """Patch-type activations (n, g, g) -> pixels through the type->pixel
+        synapses; overlapping patches average. sharp > 0: a position fires if its
+        summed type activation (chance that anything is there) is at least
+        `sharp`, and then only its strongest type (one instance, not a blur)."""
+        g, p, s = self.n_pos, self.patch, self.stride
+        if sharp > 0 and A.shape[0]:
+            k = A.argmax(0)
+            on = A.sum(0) >= sharp
+            A = np.zeros_like(A)
+            r, c = np.nonzero(on)
+            A[k[r, c], r, c] = 1.0
+        res = getattr(self, "res", 32)                  # last row/col may lie outside every patch
+        Q = np.einsum("kij,kq->ijq", A, self.Tdown[: A.shape[0]])
+        img, cov = np.zeros((res, res)), np.zeros((res, res))
+        for dy in range(p):
+            for dx in range(p):
+                img[dy:dy + s * g:s, dx:dx + s * g:s] += Q[:, :, dy * p + dx]
+                cov[dy:dy + s * g:s, dx:dx + s * g:s] += 1
+        return img / np.maximum(cov, 1)
+
+    def recall(self, cue, at=None, sharp=0.0):
+        """Imagine from a cue alone: an object index, or {object: strength}."""
+        if not isinstance(cue, dict):
+            cue = {int(cue): 1.0}
+        return self.render_types(self.type_map(cue, at), sharp)
+
+    def cue_value(self, sign=1, top=3):
+        """The objects the brain values most (sign=1, 'something good') or least
+        (sign=-1, 'something bad'): mean value over positions where it was learned."""
+        n = self.n_obj
+        v = self.value(n).reshape(n, -1)
+        seen = (v != 0).sum(1)
+        mv = np.where(seen > 0, v.sum(1) / np.maximum(seen, 1), 0.0)
+        mv[self.td_seen[:n] < 20] = 0.0               # too rarely seen to recall
+        order = np.argsort(-sign * mv)[:top]
+        return [(int(o), float(mv[o])) for o in order]
+
+    def complete(self, frame, steps=1, sharp=0.0, mask=None):
+        """Pattern completion: objects lit by a partial view feed back down and
+        fill in what they expect around them; with steps > 1 the filled-in image
+        is seen again (settling into an attractor). mask: pixels actually seen
+        (kept as seen); elsewhere the top-down image. Returns the image."""
+        learn, self.learn_on = self.learn_on, False
+        seen = np.ones_like(frame, bool) if mask is None else mask
+        img = frame
+        for _ in range(steps):
+            self.feature_map(img)
+            g = self.n_pos
+            A = np.zeros((self.n_types, g, g))
+            for o, p in zip(self.lit_obj, self.lit_obj_pos):
+                np.maximum(A, self.type_map({o: 1.0}, (p // g, p % g)), out=A)
+            img = np.where(seen, frame, self.render_types(A, sharp))
+        self.learn_on = learn
+        return img
 
     def max_feat_types(self):
         return self.max_obj
@@ -409,6 +524,8 @@ class ObjectAgent(ImagineAgent):
             self.O[u] /= np.linalg.norm(self.O[u], axis=1, keepdims=True)
         self.lit_obj, self.lit_obj_pos = best[ok], pos[ok]
         B[self.lit_obj, self.lit_obj_pos // g, self.lit_obj_pos % g] = 1.0
+        if self.learn_on and getattr(self, "topdown", False):
+            self._learn_topdown(Bp)
         return B
 
 

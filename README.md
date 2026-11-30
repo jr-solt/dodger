@@ -71,6 +71,20 @@ python pong.py --ego --no-walls --brain imagine --shared-error --chain 0.9 --del
                --shift transitions --motion --horizon 4
 ```
 
+### Imagining from a cue (top-down feedback)
+
+The object brain also learns feedback synapses (object → patch types → pixels) by
+co-firing, so it can imagine from a cue with nothing in view: `agent.recall(obj)`,
+"something good/bad" via `agent.cue_value(±1)`, or fill in a hidden part with
+`agent.complete(frame, mask)`. Recalled views match each object's real look (r 0.90 vs
+0.52 for other objects) and a "good" cue recalls food 98–100% of the time. Images are
+blurry, though, and completion loses a ring's hole. See
+[FINDINGS.md](FINDINGS.md#12-top-down-feedback-imagining-from-a-cue-objectagent-resultsrecall).
+
+```bash
+python results/recall/recall_demo.py 0     # trains 100k steps, then tests recall
+```
+
 ## Run
 
 ```bash
@@ -120,7 +134,7 @@ Outputs go to `results/` (or `results/<task>/`, or `--out`): `hit_rate.png`,
 | `pong.py` | Atari Pong adapter and runner (Atari 100k protocol) |
 | `train.py` | training loop, conditions, plots |
 | `brain.py`, `matrix_brain.py`, `opacity_brain.py`, `grow_brain.py`, `patch_brain.py`, `imagine_brain.py` | the brains (`imagine_brain.py` holds `ImagineAgent`, `ObjectAgent`, `HabitAgent`) |
-| `results/` | saved runs per brain and task; `results/patch/patch_diag.py` checks patch-type purity; `results/chain_forage/chain_probe.py` trains and probes value by distance |
+| `results/` | saved runs per brain and task; `results/patch/patch_diag.py` checks patch-type purity; `results/chain_forage/chain_probe.py` trains and probes value by distance; `results/recall/recall_demo.py` tests top-down recall |
 | `FINDINGS.md` | everything tried, results, lessons, next steps |
 
 ## Next
