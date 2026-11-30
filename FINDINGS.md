@@ -387,7 +387,11 @@ DrQ −8.5, SPR −5.9, SimPLe +12.8, EfficientZero +20.1; human 14.6.
     depends on where it is relative to the paddle (differences ~0.01–0.03, noisy).
     The object types do cover ball and paddle together, but the outcome links don't
     pick up the relation strongly enough to steer.
-- **Graded outcomes** (`--graded`, shaping): pain scales with how far the ball passed
+- **Built-in senses.** Like an animal, the agent can feel how hard it was hit and when
+  its body touches the ball: graded pain and the return reward are sensory inputs, not a
+  teacher. For benchmark tables, though, other Atari 100k agents get only the score, so
+  results with these senses are listed separately.
+- **Graded outcomes** (`--graded`, a sense: pain intensity): pain scales with how far the ball passed
   our paddle, reward with how far it passed the opponent's: clip((d − 8 px)/60 px,
   0.1, 1). The score below is still the real game return.
 
@@ -402,7 +406,7 @@ DrQ −8.5, SPR −5.9, SimPLe +12.8, EfficientZero +20.1; human 14.6.
     games ~1.8× as long as random (more returns), on both seeds. The return itself
     is still near random: we return more balls but still almost never score.
   - In the normal view it changed nothing: the paddle still parks.
-- **Return reward** (`--return-reward 0.3`, shaping): +0.3 whenever our paddle sends
+- **Return reward** (`--return-reward 0.3`, a sense: touch): +0.3 whenever our paddle sends
   the ball back, on top of graded outcomes.
 
   | Graded + return reward | Last 10 games (s0 / s1) | Returns per 10k steps, last 10k (s0 / s1) |
@@ -429,7 +433,7 @@ DrQ −8.5, SPR −5.9, SimPLe +12.8, EfficientZero +20.1; human 14.6.
     return stays flat at −20 to −20.5 in every quarter of the run.
   - So more time doesn't help: the brain learns to get its paddle near the ball, then
     stops. Winning points needs angled shots (hitting with the paddle edge), which
-    neither the score nor the shaping teaches, and the per-type value can't tell an
+    neither the score nor these senses teach, and the per-type value can't tell an
     edge hit from a centre hit.
 
 ## Open problems / next steps

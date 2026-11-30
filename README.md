@@ -57,7 +57,8 @@ deep-RL agents score −19.3 to +20.1; a hand-coded tracker on our frames scores
   50–60% (random 33%), and one seed reached −13 over 5k steps before drifting back.
   Best end score −16 (one seed).
 - With graded pain and a small reward for returning the ball (`--graded
-  --return-reward 0.3`, shaping, disclosed): steady learning to hit the ball, returns
+  --return-reward 0.3`: senses of pain intensity and touch; other
+  Atari 100k agents get only the score): steady learning to hit the ball, returns
   ~2.7× random at 100k steps, but almost no points won (−20). A 500k-step run (4
   seeds) plateaus by 100k: returns ~2× random, score still −20.
 

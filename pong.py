@@ -12,11 +12,12 @@ Reward: +1 when we score, -1 when the opponent scores.
 
 Graded outcomes (`--graded`): pain scales with how far the ball passed from our
 paddle (a near miss hurts less), reward with how far it passed from the
-opponent's paddle: clip((distance - 8 px) / 60 px, 0.1, 1). This is shaping: it
-uses more than the game score, so it must be disclosed when comparing. The
+opponent's paddle: clip((distance - 8 px) / 60 px, 0.1, 1). This is a sense (pain
+intensity, like touch), but other Atari 100k agents only get the score, so
+list it separately when comparing. The
 reported score is always the real game return.
 
-Return reward (`--return-reward R`, shaping too): +R each time our paddle sends
+Return reward (`--return-reward R`, a touch sense): +R each time our paddle sends
 the ball back (the ball turns from moving right to moving left at our side).
 
 Egocentric view (`--ego`): the frame is re-centred vertically on our paddle (a
