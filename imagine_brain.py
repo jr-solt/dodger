@@ -57,7 +57,7 @@ class ImagineAgent(PatchAgent):
     def __init__(self, horizon=4, shift=1, feat_decay=0.6, eta=0.005,
                  explore=0.05, pretrain=20000, learn=True, reflex=0.0, seed=0,
                  shift_mode="builtin", reach=4, shift_lr=0.01, refresh=100,
-                 trans_reach=2,
+                 trans_reach=2, freeze_shift=False,
                  shared_error=False, rw_lr=0.05, chain=0.0, chain_mode="global",
                  chain_win=5, delay=1, **patch_kw):
         super().__init__(mode="direct", feat_decay=feat_decay, explore=explore,
@@ -80,6 +80,9 @@ class ImagineAgent(PatchAgent):
         self.last_scores = np.zeros(self.n_mot)
         # learned shift: K[move, type, d] ~ P(type lit at p+d next frame | lit at p, move)
         self.shift_mode, self.shift_lr, self.refresh = shift_mode, shift_lr, refresh
+        # freeze_shift: learn the shift only while watching (random moves); once the
+        # brain acts, its moves follow the ball and would confound the transitions
+        self.freeze_shift = freeze_shift
         self.VK = None
         r = np.arange(-reach, reach + 1)
         self.D = np.array([(dr, dc) for dr in r for dc in r])
@@ -246,9 +249,10 @@ class ImagineAgent(PatchAgent):
         np.maximum(self.F, B, out=self.F)
         if self.learn_on:
             self._learn_outcomes(F_old, reward)
-        if self.shift_mode == "learned" and self.learn_on:
+        shift_on = self.learn_on and not (self.freeze_shift and self.t > self.pretrain)
+        if self.shift_mode == "learned" and shift_on:
             self._learn_shift(B)
-        elif self.shift_mode == "transitions" and self.learn_on:
+        elif self.shift_mode == "transitions" and shift_on:
             self._learn_trans(B)
         self.B_prev = B
 

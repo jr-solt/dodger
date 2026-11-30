@@ -114,6 +114,8 @@ def main():
     p.add_argument("--pretrain", type=int, default=20000)
     p.add_argument("--horizon", type=int, default=4, help="frames imagined ahead")
     p.add_argument("--motion", action="store_true", help="patches also see on/off pixels")
+    p.add_argument("--freeze-shift", action="store_true", help="learn the shift only while watching")
+    p.add_argument("--max-types", type=int, default=200, help="patch type cap")
     p.add_argument("--ego", action="store_true", help="view centred on our paddle")
     p.add_argument("--no-walls", action="store_true", help="ego view without the walls")
     p.add_argument("--out", default="results/pong")
@@ -125,9 +127,11 @@ def main():
         cls = {"imagine": ImagineAgent, "object": ObjectAgent, "habit": HabitAgent}[a.brain]
         agent = cls(n_actions=len(ACTIONS), shift_mode=a.shift, shared_error=a.shared_error,
                     chain=a.chain, chain_mode=a.chain_mode, delay=a.delay,
-                    pretrain=a.pretrain, horizon=a.horizon, motion=a.motion, seed=a.seed)
+                    pretrain=a.pretrain, horizon=a.horizon, motion=a.motion,
+                    freeze_shift=a.freeze_shift, max_types=a.max_types, seed=a.seed)
         tag = (f"{a.brain}_c{a.chain}_d{a.delay}_h{a.horizon}" + ("_motion" if a.motion else "")
-               + ("_trans" if a.shift == "transitions" else ""))
+               + ("_trans" if a.shift == "transitions" else "")
+               + ("_frozen" if a.freeze_shift else "") + (f"_T{a.max_types}" if a.max_types != 200 else ""))
     if a.ego:
         tag += "_ego" + ("_nowalls" if a.no_walls else "")
     eps = run(agent, a.steps, a.seed, ego=a.ego, walls=not a.no_walls)
