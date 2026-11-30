@@ -106,15 +106,16 @@ class ImagineAgent(PatchAgent):
     # says what a wall does.
     # Context-gated shift (emergent wall handling): the learned view shift is kept
     # per context, i.e. per pattern of active body nodes, next to the context-free
-    # one (a new context starts as a copy of it). The same co-firing rule learns
-    # both. At the left wall, "move left" thus learns from vision alone that the
+    # one. The same co-firing rule learns both. A context leans on the general
+    # kernel until it has its own evidence: per (move, type) the two are blended
+    # by counts, n/(n + ctx_prior) on the context's own kernel. At the left wall, "move left" thus learns from vision alone that the
     # view doesn't slide, and imagination uses the kernel of the current context.
     # Optional `body_value`: body nodes join the visual features in the one shared
     # value prediction, and a body forward model Kb[m] (LMS) carries their value
     # into imagination. It hurts: always-on place nodes turn into "being here is
     # good" (wherever food happened to be caught) and pull the agent to one spot;
     # touch nodes take credit from vision. See FINDINGS section 14.
-    def init_body(self, place_bins=0, body_lr=0.05, body_value=False):
+    def init_body(self, place_bins=0, body_lr=0.05, body_value=False, ctx_prior=20.0):
         self.place_bins, self.body_lr, self.body_value = place_bins, body_lr, body_value
         nb = 4 + 2 * place_bins
         self.bc = np.linspace(-1, 1, place_bins)
@@ -125,6 +126,7 @@ class ImagineAgent(PatchAgent):
         self.b_prev = None
         self.ctx = self.ctx_prev = ()
         self.ctx_K, self.ctx_VK, self.ctx_seen = {}, {}, {}
+        self.ctx_n, self.ctx_prior = {}, ctx_prior
 
     def encode_body(self, body):
         if self.place_bins == 0:
@@ -139,10 +141,17 @@ class ImagineAgent(PatchAgent):
         return tuple(int(i) for i in np.flatnonzero(b[:4] > 0.5))
 
     def _ctx_kernel(self, key):
-        if key not in self.ctx_K:                      # new context: copy the general one
-            self.ctx_K[key] = self.K.copy()
+        if key not in self.ctx_K:
+            self.ctx_K[key] = np.zeros_like(self.K)
+            self.ctx_n[key] = np.zeros(self.K.shape[:2])
             self.ctx_seen[key] = 0
         return self.ctx_K[key]
+
+    def _ctx_effective(self, key):
+        """Context kernel, backed off to the general one where evidence is thin."""
+        K = self._ctx_kernel(key)
+        a = (self.ctx_n[key] / (self.ctx_n[key] + self.ctx_prior))[..., None]
+        return a * K + (1 - a) * self.K
 
     def _learn_body(self, b_now):
         if self.b_prev is None or self.prev_action is None:
@@ -228,13 +237,15 @@ class ImagineAgent(PatchAgent):
         ov = np.empty((idx.size, len(self.D)))
         for j, (dr, dc) in enumerate(self.D):
             ov[:, j] = (self._slide(P, dr, dc) * C).sum(axis=(1, 2)) / cnt
-        kernels = [self.K]
+        K = self.K[self.prev_action]
+        K[idx] += self.shift_lr * (ov - K[idx])
         if getattr(self, "_body_now", False):
-            kernels.append(self._ctx_kernel(self.ctx_prev))
-            self.ctx_seen[self.ctx_prev] += 1
-        for KK in kernels:
-            K = KK[self.prev_action]
-            K[idx] += self.shift_lr * (ov - K[idx])
+            key = self.ctx_prev
+            Kc, nc = self._ctx_kernel(key)[self.prev_action], self.ctx_n[key][self.prev_action]
+            nc[idx] += 1
+            lr = np.maximum(1.0 / nc[idx], self.shift_lr)[:, None]   # count-based start
+            Kc[idx] += lr * (ov - Kc[idx])
+            self.ctx_seen[key] += 1
 
     def _learn_trans(self, B):
         """Local co-firing across types: type k lit at p, then type k2 at p+d after
@@ -306,7 +317,7 @@ class ImagineAgent(PatchAgent):
             key = self.ctx                              # kernel of the current context
             VK, t0 = self.ctx_VK.get(key, (None, -10 ** 9))
             if VK is None or self.t - t0 >= self.refresh:
-                self._refresh_lookahead(self._ctx_kernel(key))
+                self._refresh_lookahead(self._ctx_effective(key))
                 self.ctx_VK[key] = (self.VK, self.t)
             n = self.n_feat_types()
             return np.einsum("kij,mkij->m", self.F[:n], self.ctx_VK[key][0][:, :n])
