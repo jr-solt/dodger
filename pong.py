@@ -10,6 +10,12 @@ The brain sees what it sees in the ball world: a 32x32 black-and-white image
 the ball is ~1 px, each paddle a 1x4 px bar). Moves: 0 stay, 1 up, 2 down.
 Reward: +1 when we score, -1 when the opponent scores.
 
+Graded outcomes (`--graded`): pain scales with how far the ball passed from our
+paddle (a near miss hurts less), reward with how far it passed from the
+opponent's paddle: clip((distance - 8 px) / 60 px, 0.1, 1). This is shaping: it
+uses more than the game score, so it must be disclosed when comparing. The
+reported score is always the real game return.
+
 Egocentric view (`--ego`): the frame is re-centred vertically on our paddle (a
 fixed fixation on the agent's own body, nothing learned), like the camera in the
 ball world: a position in view then means "relative to me", and moving the
@@ -31,11 +37,20 @@ ACTIONS = [0, 2, 3]          # NOOP, RIGHT (paddle up), LEFT (paddle down)
 
 
 PADDLE = np.array([92, 186, 92])   # our paddle (right side)
+OPP = np.array([213, 130, 74])     # opponent paddle (left side)
+BALL = np.array([236, 236, 236])
+
+
+def _rows(obs, cols, color):
+    ys = np.flatnonzero(np.all(obs[34:194, cols] == color, axis=2).any(1))
+    return 34 + ys.mean() if ys.size else None
 
 
 class PongWorld:
-    def __init__(self, seed=0, ego=False, walls=True):
+    def __init__(self, seed=0, ego=False, walls=True, graded=False):
         self.ego, self.walls, self.paddle_y = ego, walls, 115.0
+        self.graded = graded
+        self.miss_ours = self.miss_opp = 80.0          # last ball-paddle distance
         import gymnasium as gym
         import ale_py
         gym.register_envs(ale_py)
@@ -67,9 +82,29 @@ class PongWorld:
         self.ret = 0.0
         return self.render(obs)
 
+    def _track(self, obs):
+        """Remember how far the ball was from each paddle as it reached it."""
+        ys, xs = np.nonzero(np.all(obs[34:194] == BALL, axis=2))
+        if not ys.size:
+            return
+        by, bx = 34 + ys.mean(), xs.mean()
+        if bx >= 136:
+            py = _rows(obs, slice(140, 144), PADDLE)
+            if py is not None:
+                self.miss_ours = abs(by - py)
+        elif bx <= 24:
+            py = _rows(obs, slice(16, 20), OPP)
+            if py is not None:
+                self.miss_opp = abs(by - py)
+
     def step(self, action):
         obs, r, term, trunc, _ = self.env.step(ACTIONS[action])
         self.ret += r
+        if self.graded:
+            self._track(obs)
+            if r != 0:
+                d = self.miss_ours if r < 0 else self.miss_opp
+                r = float(np.sign(r) * np.clip((d - 8) / 60, 0.1, 1.0))
         done = term or trunc
         if done:
             self.episodes.append(self.ret)
@@ -80,8 +115,8 @@ class PongWorld:
         return frame, float(r), {"done": done}
 
 
-def run(agent, steps, seed, log_every=5000, ego=False, walls=True):
-    world = PongWorld(seed, ego, walls)
+def run(agent, steps, seed, log_every=5000, ego=False, walls=True, graded=False):
+    world = PongWorld(seed, ego, walls, graded)
     frame, reward = world.reset(), 0.0
     t0 = time.time()
     for t in range(1, steps + 1):
@@ -119,6 +154,7 @@ def main():
     p.add_argument("--refresh", type=int, default=100, help="steps between imagination refreshes")
     p.add_argument("--ego", action="store_true", help="view centred on our paddle")
     p.add_argument("--no-walls", action="store_true", help="ego view without the walls")
+    p.add_argument("--graded", action="store_true", help="pain/reward scaled by miss distance")
     p.add_argument("--out", default="results/pong")
     a = p.parse_args()
 
@@ -138,7 +174,9 @@ def main():
         tag += "_ego" + ("_nowalls" if a.no_walls else "")
     else:
         tag += "_raw"
-    eps = run(agent, a.steps, a.seed, ego=a.ego, walls=not a.no_walls)
+    if a.graded:
+        tag += "_graded"
+    eps = run(agent, a.steps, a.seed, ego=a.ego, walls=not a.no_walls, graded=a.graded)
     os.makedirs(a.out, exist_ok=True)
     with open(os.path.join(a.out, f"games_{tag}_s{a.seed}.csv"), "w", newline="") as fh:
         csv.writer(fh).writerows([("game", "return"), *enumerate(eps)])
