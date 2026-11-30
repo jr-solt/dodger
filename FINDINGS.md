@@ -357,12 +357,34 @@ DrQ −8.5, SPR −5.9, SimPLe +12.8, EfficientZero +20.1; human 14.6.
     learns zero sideways drift for every ball type, with or without motion.
   - Decisions lean the right way but weakly: ball below → down 77%; ball above → up
     only 27% (stay 60%).
+- **Type transitions** (`--shift transitions`): learn "type k at p → type k′ at p+d
+  after move m" from co-firing (reach ±2 cells); imagination runs the value map
+  backwards through the normalised transitions. This sees sub-cell motion and
+  growing balls.
+
+  | Ego view, no walls, imagine brain, chain 0.9, delay 3, transitions | Last 10 games | Best 5-game window |
+  |---|---|---|
+  | motion, horizon 4 (seed 0) | −20.7 | −14.2 (one game −7) |
+  | motion, horizon 8 / 16; no motion, horizon 8 | −21.0 / −21.0 / −20.9 | −19.8 |
+  | motion, horizon 4, 600 types | −20.6 | −17.0 |
+  | motion, horizon 4, shift frozen after watching (seed 0 / seed 1) | −21.0 / **−16.0** | −21 / −17.0 |
+  | motion, horizon 4, frozen + 600 types | −21.0 | −21 |
+
+  - **First real learning on Pong:** after the watching phase, moves agree with the
+    hand tracker 50–60% of the time (random 33%) and seed 0 reaches −13 over 5k
+    steps (games −18, −15, −15, −7).
+  - **But it doesn't last:** agreement drifts back to ~0.4 and scores return to −21
+    by 60–70k steps on both seeds. Value keeps sinking (total −7 → −16) while move
+    scores stay nearly tied (spread 0.002–0.03).
+  - Freezing the transitions after watching (to avoid the policy confounding them)
+    stopped learning on seed 0 but gave the best end score on seed 1 (−16). The
+    differences between settings are within seed noise; one or two seeds are not
+    enough on Pong.
 
 ## Open problems / next steps
 
-- **Pong:** the shift must model slow sub-cell motion: type → type transitions
-  (K[move, type, type′, d]), or stride-1 positions with a motion-aware type. Mid-court
-  value also needs a longer chain (γ ≈ 0.97). More seeds before quoting a number.
+- **Pong:** learning is unstable (see type transitions below). Needs more seeds,
+  and probably a value that keeps discriminating once play improves.
 
 - **Earlier commitment.** Food is valued from z ≈ 5 onward, not from 8–14 (at z ≥ 11
   a ring is under 1.5 px and looks like a disk, so that part is the eye's limit).
