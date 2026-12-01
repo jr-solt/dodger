@@ -30,3 +30,6 @@
 [       learn] step   60000  hit rate  4.8%  (4/84)  food caught 81.9%  score +0.77    513s
 [       learn] step   62000  hit rate  3.0%  (3/99)  food caught 72.1%  score +0.69    539s
 [       learn] step   64000  hit rate  5.7%  (5/88)  food caught 79.5%  score +0.74    564s
+[       learn] step   66000  hit rate  1.2%  (1/80)  food caught 80.5%  score +0.79    586s
+[       learn] step   68000  hit rate  7.7%  (7/91)  food caught 78.9%  score +0.71    612s
+[       learn] step   70000  hit rate 11.0%  (9/82)  food caught 78.6%  score +0.68    637s
