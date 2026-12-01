@@ -667,7 +667,7 @@ Forage, `whole --shift learned --shared-error --chain 0.9 --delay 3 --body`, 100
 
 | | Splits made (all runs) | Score, last 10k (s0 / s1) | Wall-eval score |
 |---|---|---|---|
-| hand-made contexts (section 14) | — | +0.83 / — | +0.77 |
+| hand-made contexts (section 14) | — | +0.83 / +0.81 (last 10k window) | +0.77 |
 | grown, touch + distractors | touch only: 7 / 6 splits | +0.74 / +0.81 | +0.78 |
 | grown, + place bins (7 per axis) | touch, once the right-edge x bin | +0.79 / +0.81 | +0.82 |
 
