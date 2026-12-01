@@ -27,13 +27,14 @@ import numpy as np
 class ErrorGrowth:
     def __init__(self, P, cost, on_prune=None, n_cand=16, cand_age=100, cand_lr=0.02,
                  tau=5000, grace=3000, prune_frac=0.5, prune_every=100, on_birth=None,
-                 inherit=0, promote_frac=1.0, z=0.0):
+                 inherit=0, promote_frac=1.0, z=0.0, on_promote=None):
         self.P = P                              # (alloc, dim) prototypes, owned by caller
         cap = P.shape[0]
         self.cost, self.on_prune = cost, on_prune
         # inherit: a new type starts from the links of its parent, the live type
         # closest to it (the one whose inputs it splits off), via on_birth(k, parent)
         self.on_birth, self.inherit = on_birth, bool(inherit)
+        self.on_promote = on_promote            # on_promote(k, c, parent), always
         self.promote_frac = promote_frac        # grow when worth > promote_frac * cost
         # z > 0: grow only when the candidate's worth is surely above the cost:
         # mean - z * standard error (gains come in bursts, so a short lucky run
@@ -55,6 +56,11 @@ class ErrorGrowth:
         self.born = self.died = self.full = 0
         self.hist = []                          # (t, alive, born, died)
         self.deaths = []                        # (t, age) of each dead type
+        # extra worth from outside (value error, see credit()); added at the next step
+        self.pend_t = np.zeros(cap)
+        self.pend_c = np.zeros(n_cand)
+        self.c_gen = np.zeros(n_cand, int)      # bumped when a slot is re-seeded
+        self.last_cwin = np.zeros(0, int)       # per input: candidate that would win it, or -1
 
     @property
     def n_alive(self):
@@ -97,7 +103,7 @@ class ErrorGrowth:
         if n:
             al = self.alive[:n]
             lit = s1 > 0
-            contrib = np.bincount(best[lit], a1[lit] - a2[lit], minlength=n)[:n]
+            contrib = np.bincount(best[lit], a1[lit] - a2[lit], minlength=n)[:n] + self.pend_t[:n]
             self.age[:n][al] += 1
             lr = 1.0 / np.maximum(np.minimum(self.age[:n], self.tau), 1)
             self.worth[:n] = np.where(al, self.worth[:n] + lr * (contrib - self.worth[:n]), 0)
@@ -108,7 +114,7 @@ class ErrorGrowth:
             gain = np.maximum(np.maximum(SC, 0) ** 2 - a1[:, None], 0)
             self.c_age[on] += 1
             lr = 1.0 / np.minimum(self.c_age[on], self.tau)
-            gs = gain.sum(0)
+            gs = gain.sum(0) + self.pend_c[on]
             self.cw[on] += lr * (gs - self.cw[on])
             self.cw2[on] += lr * (gs ** 2 - self.cw2[on])
             # drift toward the inputs each would win
@@ -121,8 +127,12 @@ class ErrorGrowth:
                 self.C[c] += max(1.0 / self.c_hits[c], self.cand_lr) * (xm - self.C[c])
                 self.C[c] /= np.linalg.norm(self.C[c]) + 1e-12
             cover = SC.max(1)
+            self.last_cwin = np.where(g, on[win], -1)
         else:
             cover = np.full(X.shape[0], -1.0)
+            self.last_cwin = np.full(X.shape[0], -1)
+        self.pend_t[:] = 0
+        self.pend_c[:] = 0
         # --- seed: the worst-reconstructed input, unless a candidate already beats its type
         i = int(a1.argmin())
         if cover[i] <= s1[i]:
@@ -136,6 +146,7 @@ class ErrorGrowth:
                 self.C[c] = X[i]
                 self.c_on[c], self.cw[c], self.c_age[c], self.c_hits[c] = True, 0.0, 0, 1
                 self.cw2[c] = 0.0
+                self.c_gen[c] += 1
         # --- promote (grow fast): the best ripe candidate worth more than its cost
         sure = self.cw
         if self.z > 0:
@@ -171,9 +182,19 @@ class ErrorGrowth:
         self.alive[k] = True
         if self.inherit and self.on_birth is not None and parent >= 0:
             self.on_birth(k, parent)
+        if self.on_promote is not None:
+            self.on_promote(k, c, parent)
         self.worth[k], self.age[k] = self.cw[c], 0
         self.c_on[c] = False
         self.born += 1
+
+    def credit(self, types=None, cands=None):
+        """Add worth from another error (e.g. value) for this step; it is folded into
+        the running averages at the next step, the same way as reconstruction."""
+        if types is not None:
+            self.pend_t[: types.size] += types
+        if cands is not None:
+            self.pend_c += cands
 
     def _kill(self, k):
         self.alive[k] = False

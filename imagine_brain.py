@@ -611,7 +611,8 @@ class ObjectAgent(ImagineAgent):
     """
 
     def __init__(self, obj_win=7, obj_new_at=0.6, obj_lr=0.02, max_obj=300,
-                 obj_start=5000, topdown=True, td_lr=0.01, obj_cost=None, **kw):
+                 obj_start=5000, topdown=True, td_lr=0.01, obj_cost=None,
+                 value_worth=0.0, **kw):
         self.obj_win, self.obj_new_at, self.obj_lr = obj_win, obj_new_at, obj_lr
         self.obj_start = obj_start
         self.max_obj = max_obj
@@ -622,6 +623,9 @@ class ObjectAgent(ImagineAgent):
         self.ogrow = ErrorGrowth(self.O, self.node_cost if obj_cost is None else obj_cost,
                                  self._prune_obj, on_birth=self._birth_obj,
                                  **self.grow_kw) if self.grow_rule == "error" else None
+        self.value_worth = value_worth if self.ogrow is not None else 0.0
+        if self.value_worth:
+            self.init_value_worth()
         self.lit_obj = self.lit_obj_pos = np.zeros(0, int)
         self.topdown, self.td_lr = topdown, td_lr
         if topdown:
@@ -772,6 +776,76 @@ class ObjectAgent(ImagineAgent):
             self.Tdown[k] = 0
             self.type_seen[k] = 0
 
+    # --- value worth (PLAN step 2, second error) -------------------------------
+    # An object type is also worth what value prediction loses without it: merged
+    # into its nearest type (heir), the value read at its lit positions changes
+    # from its own links to the heir's, by delta. Worth += value_worth * delta^2
+    # (pain and reward). Candidates have shadow value links, learned from the same
+    # shared value error on the positions they would take over; they explain the
+    # residual the current types leave, and earn value_worth * (their readout)^2.
+    # (Starting a promoted type from its parent's links plus its shadow links made
+    # the value links blow up; new types start blank.)
+    def init_value_worth(self):
+        og, g = self.ogrow, self.n_pos
+        nc = og.C.shape[0]
+        self.Fc = np.zeros((nc, g, g))
+        self.Fc_hist = []
+        self.wc_pain, self.wc_rew = np.zeros((nc, g, g)), np.zeros((nc, g, g))
+        self.c_gen_seen = og.c_gen.copy()
+        self.heir = np.zeros(self.max_obj, int)
+        self.cand_slot = self.cand_pos = np.zeros(0, int)
+        self.vdiag = np.zeros(2)                       # running mean: value part of worth, types / cands
+
+    def _learn_outcomes(self, F_old, reward):
+        if not (getattr(self, "value_worth", 0) and self.shared_error and self.learn_on):
+            return super()._learn_outcomes(F_old, reward)
+        n = self.n_feat_types()
+        maps = self.F_hist + [self.F]
+        if len(maps) > self.delay:
+            Fi, Fi_next = maps[0][:n], maps[1][:n]
+        else:
+            Fi, Fi_next = F_old[:n], self.F[:n]
+        pain, rew = float(reward < 0) * abs(reward), float(reward > 0) * reward
+        boot = self.chain if (reward == 0 and self.chain_mode != "local") else 0.0
+        errs = [out + boot * (Fi_next * w[:n]).sum() - (Fi * w[:n]).sum()
+                for w, out in ((self.w_pain, pain), (self.w_rew, rew))]
+        norm = (Fi * Fi).sum() + 1e-6
+        super()._learn_outcomes(F_old, reward)
+        og = self.ogrow
+        new = np.flatnonzero(og.c_gen != self.c_gen_seen)   # re-seeded slots start blank
+        if new.size:
+            self.Fc[new] = 0
+            self.wc_pain[new] = self.wc_rew[new] = 0
+            for A in self.Fc_hist:
+                A[new] = 0
+            self.c_gen_seen[new] = og.c_gen[new]
+        self.Fc *= self.feat_decay
+        g = self.n_pos
+        self.Fc[self.cand_slot, self.cand_pos // g, self.cand_pos % g] = 1.0
+        self.cand_slot = self.cand_pos = np.zeros(0, int)
+        self.Fc_hist = (self.Fc_hist + [self.Fc.copy()])[-(self.delay + 1):]
+        Fci = self.Fc_hist[0]
+        # each candidate fits the residual as if it were one more node (LMS, its own
+        # readout included), so its links converge to what the current types miss
+        nc = norm + (Fci * Fci).sum((1, 2))
+        for wc, e in ((self.wc_pain, errs[0]), (self.wc_rew, errs[1])):
+            ec = e - (Fci * wc).sum((1, 2))
+            wc += self.rw_lr * (ec / nc)[:, None, None] * Fci
+        Dc = ((self.Fc * self.wc_pain).sum((1, 2)) ** 2
+              + (self.Fc * self.wc_rew).sum((1, 2)) ** 2)
+        Dc[~og.c_on] = 0
+        if self.t % 100 == 0 and n:
+            S = self.O[:n] @ self.O[:n].T
+            S[:, ~og.alive[:n]] = -2
+            np.fill_diagonal(S, -2)
+            self.heir[:n] = S.argmax(1)
+        h, F = self.heir[:n], self.F[:n]
+        Dt = ((F * (self.w_pain[h] - self.w_pain[:n])).sum((1, 2)) ** 2
+              + (F * (self.w_rew[h] - self.w_rew[:n])).sum((1, 2)) ** 2)
+        Dt[~og.alive[:n]] = 0
+        og.credit(self.value_worth * Dt, self.value_worth * Dc)
+        self.vdiag += 0.001 * (np.array([Dt.sum(), Dc.sum()]) - self.vdiag)
+
     def _birth_patch(self, k, parent):
         """New patch type k splits inputs off `parent`: objects that held the parent
         also hold k, so object matching doesn't jump when the split happens."""
@@ -852,6 +926,9 @@ class ObjectAgent(ImagineAgent):
         if og is not None:
             best, bsim = og.match(X, grow)
             self.n_obj = og.n
+            if grow and getattr(self, "value_worth", 0):
+                cw = og.last_cwin
+                self.cand_slot, self.cand_pos = cw[cw >= 0], pos[cw >= 0]
         elif self.n_obj:
             sim = X @ self.O[: self.n_obj].T
             best = sim.argmax(1)
