@@ -44,7 +44,7 @@ Today much of the middle is chosen by hand:
 2. **Patch types.**
    - Grow on next-frame or reconstruction error instead of novelty, with pruning and the cost, and no caps.
    - Compare with novelty growth on score and node count, in forage and Pong.
-   - **Done on forage** (`--grow-rule error --node-cost 0.02`, FINDINGS 16): +0.77/+0.80 vs novelty +0.78/+0.81, with 175 patch and 215 object types instead of 200/300 at the caps. Patch types settle; object types still creep and churn. Open: Pong, the narrow cost range (0.01–0.04).
+   - **Done on forage** (`--grow-rule error --node-cost 0.02`, FINDINGS 16): +0.77/+0.80 vs novelty +0.78/+0.81, with 175 patch and 215 object types instead of 200/300 at the caps. Patch types settle; object types creep slowly. Churn fixed by growing only when the worth is surely above the cost (`z=2`; +0.75 over 3 seeds at cost 0.01, ~200/190 types, ~20× less churn). Open: Pong; the narrow cost range, which comes from reconstruction worth not seeing value (add value error to worth).
 3. **Local resolution.**
    - Add sub-cell nodes only where the shift keeps mispredicting (a fovea).
    - Success: the Pong ball-motion fix appears by itself, without `--stride 1`.

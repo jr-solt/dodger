@@ -755,6 +755,46 @@ Forage, `whole --body` (hand-made contexts), 100k steps, mean of 2k-step windows
   candidates pay for a while, then lose to later types. Patch types are stable
   (287 born, 110 died).
 - **Not tested yet:** Pong (deferred to the end).
+
+**Polish: churn and the cost range** (seed 0 unless noted; seed-to-seed noise is about ±0.03):
+
+| Variant | Cost | Score | Patch / object types | Object born / died |
+|---|---|---|---|---|
+| baseline (above) | 0.02 | +0.77 / +0.80 (s0/s1) | 177 / 216 | 840 / 624 |
+| candidates tried 1000 steps (`cand_age=1000`) | 0.01–0.04 | ≈ 0 (avoids everything) | 59–175 / 54–188 | 82–223 / 28–35 |
+| new type inherits parent's links (`inherit=1`) | 0.01 / 0.02 / 0.04 | +0.60 / +0.72 / +0.76 | 94–288 / 109–331 | churn unchanged |
+| grow only above 2× cost (`promote_frac=2`) | 0.02 | +0.76 | 99 / 158 | 349 / 191 |
+| **grow only when surely worth it (`z=2`)** | 0.005 | +0.66 | 293 / 278 | 297 / 19 |
+| **`z=2`** | **0.01** | **+0.76 / +0.74 / +0.74 (s0/s1/s2)** | **~200 / ~192** | **~215 / ~22** |
+| `z=2` | 0.02 | +0.72 / +0.76 (s0/s1) | 120 / 128 | ~157 / ~30 |
+| `z=2` | 0.04 | +0.74 | 67 / 74 | 88 / 14 |
+| novelty, caps 200/300 | — | +0.78 / +0.81 / +0.79 (s0/s1/s2) | 200 / 300 | — |
+
+- **Why types churned:** almost every dead type died right at the end of its 3k-step
+  grace (median age 3,050). Candidates were promoted on a 100-step estimate, and the
+  best of 16 noisy estimates is always a lucky one.
+- **The fix (`z=2`, a confidence bound):** promote only when the mean gain minus 2
+  standard errors exceeds the cost. Gains come in bursts (balls), so a short lucky run
+  no longer passes. Churn falls ~20×: about 215 object types born and ~22 died, against
+  840 / 624.
+- **Waiting longer instead fails.** With `cand_age=1000`, only 16 candidates are tried
+  per 1,000 steps, so the vocabulary grows too slowly while it is still forming. The
+  agent ended up avoiding everything.
+- **Inheritance doesn't help.** Starting a new type from its parent's value links,
+  shift kernels and object columns left churn and score unchanged, within noise.
+- **Cost of the fix:** `z=2` at cost 0.01 scores +0.75 on average (3 seeds), against
+  +0.79 for novelty: food 83% vs 86%. The no-bound version at 0.02 was closer
+  (+0.77/+0.80) but churned.
+- **Size:** patch types settle at ~200. Object types keep rising slowly (~3 per 5k
+  steps at 100k).
+- **The cost range is still narrow, and it is about value, not reconstruction.**
+  - Across every variant, ~200 object types give the fewest foe hits. ~120 or fewer
+    merge food and foe parts (hits 14–18%). ~280 or more spread value thin (food
+    ≤ 72%).
+  - Reconstruction worth can't see whether a type separates food from foe. Novelty's
+    300 object types still score best.
+  - The plan's second error, value, is the missing piece: a type should also be
+    worth what value prediction loses without it.
 - **Speed:** with 4 runs in parallel, each numpy process started several BLAS threads.
   Small matrix products then ran ~15× slower (11 ms instead of 0.7 ms). `train.py`
   now defaults to one thread per run: 100k steps take ~10 min instead of 1–2.5 h.
