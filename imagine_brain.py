@@ -61,7 +61,7 @@ class ImagineAgent(PatchAgent):
                  trans_reach=2, freeze_shift=False,
                  shared_error=False, rw_lr=0.05, chain=0.0, chain_mode="global",
                  chain_win=5, delay=1, body=False, place_bins=0, body_value=False, body_lr=0.05,
-                 **patch_kw):
+                 ctx_grow=False, ctx_distract=0, ctx_split=0.02, ctx_min=300, **patch_kw):
         super().__init__(mode="direct", feat_decay=feat_decay, explore=explore,
                          pretrain=pretrain, learn=learn, reflex=reflex, seed=seed,
                          **patch_kw)
@@ -99,6 +99,9 @@ class ImagineAgent(PatchAgent):
         self.body_on = body
         if body:
             self.init_body(place_bins, body_lr, body_value)
+            self.ctx_grow = ctx_grow
+            if ctx_grow:
+                self.init_ctx_grow(ctx_distract, ctx_split, ctx_min, seed)
 
     # --- body sense -------------------------------------------------------------
     # Body nodes: wall touch (4 sides), optionally + place (x and y population
@@ -137,8 +140,108 @@ class ImagineAgent(PatchAgent):
         return np.concatenate([body["touch"], px, py])
 
     def _context(self, b):
-        """Context = which (binary) body nodes are on."""
+        """Context = which (binary) body nodes are on (hand-made), or the leaf of
+        the grown context tree that the current sense bits fall in."""
+        if getattr(self, "ctx_grow", False):
+            self.x = self._ctx_bits(b)
+            key = ()
+            while self.tree[key] is not None:
+                j = self.tree[key]
+                key = key + ((j, int(self.x[j])),)
+            return key
         return tuple(int(i) for i in np.flatnonzero(b[:4] > 0.5))
+
+    # --- grown contexts (PLAN step 1) ------------------------------------------
+    # Start with one context (the root). Every context keeps, for each candidate
+    # sense bit j and its value v, a candidate kernel learned only on the steps
+    # where bit j == v (backed off to the context's own kernel, like the contexts
+    # themselves). Each step, before learning, both predict the observed shift:
+    # gain_j += error(context) - error(candidate j). The prediction is made before
+    # the update, so a bit that only splits the data without explaining it gains
+    # nothing (it loses, from noisier kernels). A context splits on the bit with
+    # the best gain once gain / error > `ctx_split` and both halves have seen
+    # `ctx_min` steps; the halves start from the candidate kernels. Candidate bits:
+    # body senses (touch, place bins > 0.5) and `ctx_distract` irrelevant random
+    # bits that flip slowly (test: they must never be chosen).
+    def init_ctx_grow(self, n_distract, split, n_min, seed):
+        self.ctx_split, self.ctx_min = split, n_min
+        self.d_rng = np.random.default_rng(seed + 7919)
+        self.dbits = self.d_rng.integers(0, 2, n_distract)
+        self.d_flip = 0.005                            # mean run ~200 steps, like a wall stay
+        self.J = len(self.b) + n_distract
+        self.x = self.x_prev = np.zeros(self.J, int)
+        self.tree = {(): None}                          # key -> split bit, None = leaf
+        self.cand = {}
+        self.splits = []                                # (step, context, bit, gain ratio)
+
+    def _ctx_bits(self, b):
+        if self.dbits.size:
+            flip = self.d_rng.random(self.dbits.size) < self.d_flip
+            self.dbits = np.where(flip, 1 - self.dbits, self.dbits)
+        return np.concatenate([(b > 0.5).astype(int), self.dbits])
+
+    def _cand(self, key):
+        if key not in self.cand:
+            sh = (2, self.J) + self.K.shape
+            self.cand[key] = dict(K=np.zeros(sh, np.float32), n=np.zeros(sh[:-1], np.float32),
+                                  gain=np.zeros(self.J), err=0.0, steps=np.zeros((2, self.J)),
+                                  bg=np.zeros(self.J), bq=np.zeros(self.J), be=0.0, hist=[])
+        return self.cand[key]
+
+    def _grow_step(self, key, m, idx, ov):
+        """Score the candidate splits of context `key` on this step, learn them,
+        and split when one keeps predicting the shift better."""
+        self._ctx_kernel(key)
+        a = (self.ctx_n[key][m, idx] / (self.ctx_n[key][m, idx] + self.ctx_prior))[:, None]
+        Kl = a * self.ctx_K[key][m, idx] + (1 - a) * self.K[m, idx]
+        eL = ((ov - Kl) ** 2).sum()
+        c, x = self._cand(key), self.x_prev
+        for j in range(self.J):
+            v = x[j]
+            Kj, nj = c["K"][v, j, m], c["n"][v, j, m]
+            aj = (nj[idx] / (nj[idx] + self.ctx_prior))[:, None]
+            d = eL - ((ov - (aj * Kj[idx] + (1 - aj) * Kl)) ** 2).sum()
+            c["gain"][j] += d
+            c["bg"][j] += d
+            c["bq"][j] += d * d
+            nj[idx] += 1
+            lr = np.maximum(1.0 / nj[idx], self.shift_lr)[:, None]
+            Kj[idx] += lr * (ov - Kj[idx])
+            c["steps"][v, j] += 1
+        c["err"] += eL
+        c["be"] += eL
+        if self.ctx_seen[key] % 2000 == 1999:           # block stats: gain ratio, z
+            c["hist"].append((self.t, (c["bg"] / c["be"]).round(4).tolist(),
+                              (c["bg"] / np.sqrt(c["bq"] + 1e-12)).round(1).tolist()))
+            c["bg"][:], c["bq"][:], c["be"] = 0, 0, 0.0
+        if self.ctx_seen[key] % 250 or c["err"] <= 0:
+            return
+        r = np.where(c["steps"].min(0) >= self.ctx_min, c["gain"] / c["err"], -np.inf)
+        j = int(np.argmax(r))
+        if r[j] > self.ctx_split:
+            self.tree[key] = j
+            for v in (0, 1):
+                ch = key + ((j, v),)
+                self.tree[ch] = None
+                self.ctx_K[ch] = c["K"][v, j].astype(float)
+                self.ctx_n[ch] = c["n"][v, j].astype(float)
+                self.ctx_seen[ch] = int(c["steps"][v, j])
+            self.splits.append((self.t, key, j, float(r[j])))
+            del self.cand[key]
+            self.ctx_VK.pop(key, None)
+
+    def ctx_report(self):
+        """Splits made, leaves with their step counts, and the best candidate
+        gain ratios still pending per leaf."""
+        lines = [f"splits: {[(t, k, j, round(r, 3)) for t, k, j, r in self.splits]}"]
+        for key, j in self.tree.items():
+            if j is None:
+                c = self.cand.get(key)
+                r = (c["gain"] / max(c["err"], 1e-12)).round(3).tolist() if c else None
+                lines.append(f"  leaf {key}: seen {self.ctx_seen.get(key, 0)}  gain ratio per bit {r}")
+                for h in (c["hist"] if c else []):
+                    lines.append(f"    block t={h[0]}: ratio {h[1]}  z {h[2]}")
+        return "\n".join(lines)
 
     def _ctx_kernel(self, key):
         if key not in self.ctx_K:
@@ -242,6 +345,8 @@ class ImagineAgent(PatchAgent):
         if getattr(self, "_body_now", False):
             key = self.ctx_prev
             Kc, nc = self._ctx_kernel(key)[self.prev_action], self.ctx_n[key][self.prev_action]
+            if getattr(self, "ctx_grow", False):
+                self._grow_step(key, self.prev_action, idx, ov)   # before own update
             nc[idx] += 1
             lr = np.maximum(1.0 / nc[idx], self.shift_lr)[:, None]   # count-based start
             Kc[idx] += lr * (ov - Kc[idx])
@@ -362,6 +467,8 @@ class ImagineAgent(PatchAgent):
         if body_on:
             self.b_prev = self.b.copy()
             self.ctx_prev = self.ctx
+            if getattr(self, "ctx_grow", False):
+                self.x_prev = self.x
         return action
 
     def _learn_outcomes(self, F_old, reward):

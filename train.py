@@ -171,6 +171,13 @@ def main():
                    help="with --body: body nodes also predict reward/pain (hurts, see FINDINGS 14)")
     p.add_argument("--place-bins", type=int, default=0,
                    help="with --body: add a place code with this many bins per axis")
+    p.add_argument("--ctx-grow", action="store_true",
+                   help="with --body: start with one context and split it on the sense bit "
+                        "that keeps predicting the view shift better (PLAN step 1)")
+    p.add_argument("--ctx-distract", type=int, default=0,
+                   help="with --ctx-grow: add N irrelevant, slowly flipping random bits as candidates")
+    p.add_argument("--ctx-split", type=float, default=0.02,
+                   help="with --ctx-grow: split when gain / error exceeds this")
     p.add_argument("--pretrain", type=int, default=20000,
                    help="grow brain: steps of watching only (random moves, no links)")
     p.add_argument("--modes", nargs="+", choices=MODES, help="subset for --compare")
@@ -206,6 +213,9 @@ def main():
         if args.body:
             agent_kw["body_value"] = args.body_value
             agent_kw["place_bins"] = args.place_bins
+            if args.ctx_grow:
+                agent_kw.update(ctx_grow=True, ctx_distract=args.ctx_distract,
+                                ctx_split=args.ctx_split)
     relief = (args.relief or args.brain == "opacity") and not args.no_relief
     curves = {}
     for m in modes:
@@ -224,6 +234,8 @@ def main():
             tot = agent.n_habit_moves + agent.n_imagined
             print(f"  habit keys with votes {agent.n_habits}, "
                   f"moves by habit {agent.n_habit_moves / max(tot, 1):.0%} (whole run)")
+        if getattr(agent, "ctx_grow", False):
+            print(agent.ctx_report())
         if isinstance(agent, ObjectAgent):
             print(f"  object types {agent.n_obj}")
         elif isinstance(agent, ImagineAgent) and agent.learn_on:
