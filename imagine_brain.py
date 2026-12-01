@@ -185,7 +185,11 @@ class ImagineAgent(PatchAgent):
             sh = (2, self.J) + self.K.shape
             self.cand[key] = dict(K=np.zeros(sh, np.float32), n=np.zeros(sh[:-1], np.float32),
                                   gain=np.zeros(self.J), err=0.0, steps=np.zeros((2, self.J)),
-                                  bg=np.zeros(self.J), bq=np.zeros(self.J), be=0.0, hist=[])
+                                  bg=np.zeros(self.J), bq=np.zeros(self.J), be=0.0, hist=[],
+                                  # signed mean-shift residual per (value, bit, move, axis)
+                                  rs=np.zeros((2, self.J, self.n_mot, 2)),
+                                  rq=np.zeros((2, self.J, self.n_mot, 2)),
+                                  rn=np.zeros((2, self.J, self.n_mot)))
         return self.cand[key]
 
     def _grow_step(self, key, m, idx, ov):
@@ -210,13 +214,26 @@ class ImagineAgent(PatchAgent):
             c["steps"][v, j] += 1
         c["err"] += eL
         c["be"] += eL
+        # Signed residual of the mean view shift: observed minus predicted mean
+        # displacement, averaged over the lit types. A sense bit "explains" the
+        # error if the residual differs when the bit is on vs off.
+        so, sp = ov.sum(1), Kl.sum(1)
+        ok = (so > 0) & (sp > 0)
+        if ok.any():
+            mo = (ov[ok] @ self.D) / so[ok, None]
+            mp = (Kl[ok] @ self.D) / sp[ok, None]
+            res = (mo - mp).mean(0)
+            ar = np.arange(self.J)
+            c["rs"][x, ar, m] += res
+            c["rq"][x, ar, m] += res * res
+            c["rn"][x, ar, m] += 1
         if self.ctx_seen[key] % 2000 == 1999:           # block stats: gain ratio, z
             c["hist"].append((self.t, (c["bg"] / c["be"]).round(4).tolist(),
-                              (c["bg"] / np.sqrt(c["bq"] + 1e-12)).round(1).tolist()))
+                              self._ctx_t(c).round(1).tolist()))
             c["bg"][:], c["bq"][:], c["be"] = 0, 0, 0.0
         if self.ctx_seen[key] % 250 or c["err"] <= 0:
             return
-        r = np.where(c["steps"].min(0) >= self.ctx_min, c["gain"] / c["err"], -np.inf)
+        r = np.where(c["steps"].min(0) >= self.ctx_min, self._ctx_t(c), -np.inf)
         j = int(np.argmax(r))
         if r[j] > self.ctx_split:
             self.tree[key] = j
@@ -230,6 +247,18 @@ class ImagineAgent(PatchAgent):
             del self.cand[key]
             self.ctx_VK.pop(key, None)
 
+    @staticmethod
+    def _ctx_t(c):
+        """Per bit: largest Welch t (over moves and axes) of the residual
+        difference between bit on and bit off."""
+        n = np.maximum(c["rn"], 1)[..., None]
+        mu = c["rs"] / n
+        var = np.maximum(c["rq"] / n - mu ** 2, 1e-12)
+        se = np.sqrt(var[0] / n[0] + var[1] / n[1])
+        t = np.abs(mu[1] - mu[0]) / se
+        t[(c["rn"].min(0) < 30)] = 0
+        return t.reshape(t.shape[0], -1).max(1)
+
     def ctx_report(self):
         """Splits made, leaves with their step counts, and the best candidate
         gain ratios still pending per leaf."""
@@ -238,9 +267,10 @@ class ImagineAgent(PatchAgent):
             if j is None:
                 c = self.cand.get(key)
                 r = (c["gain"] / max(c["err"], 1e-12)).round(3).tolist() if c else None
-                lines.append(f"  leaf {key}: seen {self.ctx_seen.get(key, 0)}  gain ratio per bit {r}")
+                tt = self._ctx_t(c).round(1).tolist() if c else None
+                lines.append(f"  leaf {key}: seen {self.ctx_seen.get(key, 0)}  gain ratio per bit {r}\n    t per bit {tt}")
                 for h in (c["hist"] if c else []):
-                    lines.append(f"    block t={h[0]}: ratio {h[1]}  z {h[2]}")
+                    lines.append(f"    block t={h[0]}: ratio {h[1]}  cum. t {h[2]}")
         return "\n".join(lines)
 
     def _ctx_kernel(self, key):
