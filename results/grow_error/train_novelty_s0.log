@@ -47,3 +47,9 @@
 [       learn] step   94000  hit rate  2.5%  (2/81)  food caught 89.4%  score +0.87   3102s
 [       learn] step   96000  hit rate  2.6%  (2/76)  food caught 87.9%  score +0.85   3182s
 [       learn] step   98000  hit rate  8.4%  (7/83)  food caught 90.5%  score +0.82   3257s
+[       learn] step  100000  hit rate  8.5%  (7/82)  food caught 89.3%  score +0.81   3337s
+  object types 300 (slots used 300)
+  patch types 200, scene nodes 0
+
+Final (mean of last 5 windows):
+         learn: hit 5.9%  food 89.0%  score +0.83
