@@ -27,7 +27,7 @@ import numpy as np
 class ErrorGrowth:
     def __init__(self, P, cost, on_prune=None, n_cand=16, cand_age=100, cand_lr=0.02,
                  tau=5000, grace=3000, prune_frac=0.5, prune_every=100, on_birth=None,
-                 inherit=0, promote_frac=1.0):
+                 inherit=0, promote_frac=1.0, z=0.0):
         self.P = P                              # (alloc, dim) prototypes, owned by caller
         cap = P.shape[0]
         self.cost, self.on_prune = cost, on_prune
@@ -35,6 +35,10 @@ class ErrorGrowth:
         # closest to it (the one whose inputs it splits off), via on_birth(k, parent)
         self.on_birth, self.inherit = on_birth, bool(inherit)
         self.promote_frac = promote_frac        # grow when worth > promote_frac * cost
+        # z > 0: grow only when the candidate's worth is surely above the cost:
+        # mean - z * standard error (gains come in bursts, so a short lucky run
+        # isn't enough; the best of 16 noisy candidates is otherwise always lucky)
+        self.z = z
         self.tau, self.grace, self.prune_frac, self.prune_every = tau, grace, prune_frac, prune_every
         self.alive = np.zeros(cap, bool)
         self.worth = np.zeros(cap)
@@ -43,6 +47,7 @@ class ErrorGrowth:
         self.C = np.zeros((n_cand, P.shape[1]))  # candidate prototypes
         self.c_on = np.zeros(n_cand, bool)
         self.cw = np.zeros(n_cand)
+        self.cw2 = np.zeros(n_cand)             # running mean of squared gain
         self.c_age = np.zeros(n_cand)
         self.c_hits = np.zeros(n_cand)
         self.cand_age, self.cand_lr = cand_age, cand_lr
@@ -103,7 +108,9 @@ class ErrorGrowth:
             gain = np.maximum(np.maximum(SC, 0) ** 2 - a1[:, None], 0)
             self.c_age[on] += 1
             lr = 1.0 / np.minimum(self.c_age[on], self.tau)
-            self.cw[on] += lr * (gain.sum(0) - self.cw[on])
+            gs = gain.sum(0)
+            self.cw[on] += lr * (gs - self.cw[on])
+            self.cw2[on] += lr * (gs ** 2 - self.cw2[on])
             # drift toward the inputs each would win
             win = gain.argmax(1)
             g = gain[np.arange(X.shape[0]), win] > 0
@@ -128,11 +135,16 @@ class ErrorGrowth:
             if c >= 0 and not (self.c_on[c] and self.cw[c] > self.promote_frac * self.cost):
                 self.C[c] = X[i]
                 self.c_on[c], self.cw[c], self.c_age[c], self.c_hits[c] = True, 0.0, 0, 1
+                self.cw2[c] = 0.0
         # --- promote (grow fast): the best ripe candidate worth more than its cost
+        sure = self.cw
+        if self.z > 0:
+            var = np.maximum(self.cw2 - self.cw ** 2, 0)
+            sure = self.cw - self.z * np.sqrt(var / np.maximum(np.minimum(self.c_age, self.tau), 1))
         ripe = np.flatnonzero(self.c_on & (self.c_age >= self.cand_age)
-                              & (self.cw > self.promote_frac * self.cost))
+                              & (sure > self.promote_frac * self.cost))
         if ripe.size:
-            c = ripe[self.cw[ripe].argmax()]
+            c = ripe[sure[ripe].argmax()]
             self._promote(c)
         # --- prune (slowly)
         if n and self.t % self.prune_every == 0:
