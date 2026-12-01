@@ -176,8 +176,8 @@ def main():
                         "that keeps predicting the view shift better (PLAN step 1)")
     p.add_argument("--ctx-distract", type=int, default=0,
                    help="with --ctx-grow: add N irrelevant, slowly flipping random bits as candidates")
-    p.add_argument("--ctx-split", type=float, default=0.02,
-                   help="with --ctx-grow: split when gain / error exceeds this")
+    p.add_argument("--ctx-split", type=float, default=6.0,
+                   help="with --ctx-grow: split when the residual t-statistic exceeds this")
     p.add_argument("--pretrain", type=int, default=20000,
                    help="grow brain: steps of watching only (random moves, no links)")
     p.add_argument("--modes", nargs="+", choices=MODES, help="subset for --compare")

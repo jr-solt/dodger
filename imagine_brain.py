@@ -61,7 +61,7 @@ class ImagineAgent(PatchAgent):
                  trans_reach=2, freeze_shift=False,
                  shared_error=False, rw_lr=0.05, chain=0.0, chain_mode="global",
                  chain_win=5, delay=1, body=False, place_bins=0, body_value=False, body_lr=0.05,
-                 ctx_grow=False, ctx_distract=0, ctx_split=0.02, ctx_min=300, **patch_kw):
+                 ctx_grow=False, ctx_distract=0, ctx_split=6.0, ctx_min=300, **patch_kw):
         super().__init__(mode="direct", feat_decay=feat_decay, explore=explore,
                          pretrain=pretrain, learn=learn, reflex=reflex, seed=seed,
                          **patch_kw)
@@ -159,7 +159,7 @@ class ImagineAgent(PatchAgent):
     # gain_j += error(context) - error(candidate j). The prediction is made before
     # the update, so a bit that only splits the data without explaining it gains
     # nothing (it loses, from noisier kernels). A context splits on the bit with
-    # the best gain once gain / error > `ctx_split` and both halves have seen
+    # the most significant residual difference (Welch t > `ctx_split`, see _ctx_t) and both halves have seen
     # `ctx_min` steps; the halves start from the candidate kernels. Candidate bits:
     # body senses (touch, place bins > 0.5) and `ctx_distract` irrelevant random
     # bits that flip slowly (test: they must never be chosen).
