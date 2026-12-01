@@ -1,0 +1,71 @@
+{
+ "seed": 0,
+ "brain": "whole",
+ "nodes": 500,
+ "tested": 82,
+ "recall_corr_own": 0.933,
+ "recall_corr_other": 0.614,
+ "recall_rank1": 0.549,
+ "chance_rank1": 0.012,
+ "good_cue": [
+  [
+   397,
+   0.005,
+   1.0
+  ],
+  [
+   492,
+   0.005,
+   1.0
+  ],
+  [
+   317,
+   0.005,
+   1.0
+  ],
+  [
+   363,
+   0.005,
+   1.0
+  ],
+  [
+   383,
+   0.005,
+   1.0
+  ]
+ ],
+ "bad_cue": [
+  [
+   424,
+   -0.001,
+   0.0
+  ],
+  [
+   402,
+   -0.001,
+   0.0
+  ],
+  [
+   262,
+   -0.001,
+   0.0
+  ],
+  [
+   228,
+   -0.001,
+   0.0
+  ],
+  [
+   331,
+   -0.001,
+   0.0
+  ]
+ ],
+ "good_cue_food": 1.0,
+ "bad_cue_food": 0.0,
+ "completion_corr": 0.802,
+ "completion_kind_acc_food": 0.45,
+ "completion_kind_acc_foe": 0.829,
+ "completion_hidden_px_recovered": 0.828,
+ "completion_false_px": 0.016
+}
