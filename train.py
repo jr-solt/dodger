@@ -13,6 +13,11 @@ import csv
 import os
 import time
 
+# Small matrices: one BLAS thread is much faster, and parallel runs don't fight
+# over cores (4 runs x many threads made steps ~15x slower).
+for _v in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS"):
+    os.environ.setdefault(_v, "1")
+
 import numpy as np
 
 from brain import Agent, RandomAgent

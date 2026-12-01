@@ -3,6 +3,8 @@
 Usage: python results/grow_error/run_grow.py seed cost out.pkl [obj_cost]
 """
 import os, pickle, sys
+for _v in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS"):
+    os.environ.setdefault(_v, "1")
 import numpy as np
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", ".."))
 import train
