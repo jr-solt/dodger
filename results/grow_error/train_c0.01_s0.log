@@ -1,2 +1,15 @@
 [       learn] step    2000  hit rate 45.5%  (40/88)  food caught 42.1%  score -0.03      3s
 [       learn] step    4000  hit rate 34.2%  (25/73)  food caught 37.6%  score +0.03      9s
+[       learn] step    6000  hit rate 32.4%  (23/71)  food caught 40.6%  score +0.08     69s
+[       learn] step    8000  hit rate 30.1%  (25/83)  food caught 45.2%  score +0.15    297s
+[       learn] step   10000  hit rate 32.0%  (24/75)  food caught 37.4%  score +0.05    533s
+[       learn] step   12000  hit rate 42.2%  (35/83)  food caught 42.9%  score +0.01    774s
+[       learn] step   14000  hit rate 41.1%  (37/90)  food caught 41.6%  score +0.00   1015s
+[       learn] step   16000  hit rate 42.5%  (34/80)  food caught 41.9%  score -0.01   1267s
+[       learn] step   18000  hit rate 38.7%  (36/93)  food caught 33.8%  score -0.05   1521s
+[       learn] step   20000  hit rate 32.6%  (28/86)  food caught 45.7%  score +0.13   1766s
+[       learn] step   22000  hit rate  4.2%  (4/95)  food caught 49.3%  score +0.45   2051s
+[       learn] step   24000  hit rate  0.0%  (0/86)  food caught 46.9%  score +0.47   2328s
+[       learn] step   26000  hit rate  3.8%  (3/79)  food caught 55.7%  score +0.52   2621s
+[       learn] step   28000  hit rate  3.5%  (3/86)  food caught 65.0%  score +0.62   2919s
+[       learn] step   30000  hit rate  3.4%  (3/89)  food caught 66.7%  score +0.63   3238s
