@@ -27,13 +27,14 @@ import numpy as np
 class ErrorGrowth:
     def __init__(self, P, cost, on_prune=None, n_cand=16, cand_age=100, cand_lr=0.02,
                  tau=5000, grace=3000, prune_frac=0.5, prune_every=100, on_birth=None,
-                 inherit=0):
+                 inherit=0, promote_frac=1.0):
         self.P = P                              # (alloc, dim) prototypes, owned by caller
         cap = P.shape[0]
         self.cost, self.on_prune = cost, on_prune
         # inherit: a new type starts from the links of its parent, the live type
         # closest to it (the one whose inputs it splits off), via on_birth(k, parent)
         self.on_birth, self.inherit = on_birth, bool(inherit)
+        self.promote_frac = promote_frac        # grow when worth > promote_frac * cost
         self.tau, self.grace, self.prune_frac, self.prune_every = tau, grace, prune_frac, prune_every
         self.alive = np.zeros(cap, bool)
         self.worth = np.zeros(cap)
@@ -124,11 +125,12 @@ class ErrorGrowth:
             else:
                 old = np.flatnonzero(self.c_age >= self.cand_age)
                 c = old[self.cw[old].argmin()] if old.size else -1
-            if c >= 0 and not (self.c_on[c] and self.cw[c] > self.cost):
+            if c >= 0 and not (self.c_on[c] and self.cw[c] > self.promote_frac * self.cost):
                 self.C[c] = X[i]
                 self.c_on[c], self.cw[c], self.c_age[c], self.c_hits[c] = True, 0.0, 0, 1
         # --- promote (grow fast): the best ripe candidate worth more than its cost
-        ripe = np.flatnonzero(self.c_on & (self.c_age >= self.cand_age) & (self.cw > self.cost))
+        ripe = np.flatnonzero(self.c_on & (self.c_age >= self.cand_age)
+                              & (self.cw > self.promote_frac * self.cost))
         if ripe.size:
             c = ripe[self.cw[ripe].argmax()]
             self._promote(c)
