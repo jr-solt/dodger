@@ -26,10 +26,14 @@ import numpy as np
 
 class ErrorGrowth:
     def __init__(self, P, cost, on_prune=None, n_cand=16, cand_age=100, cand_lr=0.02,
-                 tau=5000, grace=3000, prune_frac=0.5, prune_every=100):
+                 tau=5000, grace=3000, prune_frac=0.5, prune_every=100, on_birth=None,
+                 inherit=0):
         self.P = P                              # (alloc, dim) prototypes, owned by caller
         cap = P.shape[0]
         self.cost, self.on_prune = cost, on_prune
+        # inherit: a new type starts from the links of its parent, the live type
+        # closest to it (the one whose inputs it splits off), via on_birth(k, parent)
+        self.on_birth, self.inherit = on_birth, bool(inherit)
         self.tau, self.grace, self.prune_frac, self.prune_every = tau, grace, prune_frac, prune_every
         self.alive = np.zeros(cap, bool)
         self.worth = np.zeros(cap)
@@ -44,6 +48,7 @@ class ErrorGrowth:
         self.t = 0
         self.born = self.died = self.full = 0
         self.hist = []                          # (t, alive, born, died)
+        self.deaths = []                        # (t, age) of each dead type
 
     @property
     def n_alive(self):
@@ -146,8 +151,12 @@ class ErrorGrowth:
         else:
             self.full += 1
             return
+        live = np.flatnonzero(self.alive[: self.n])
+        parent = int(live[(self.P[live] @ self.C[c]).argmax()]) if live.size else -1
         self.P[k] = self.C[c]
         self.alive[k] = True
+        if self.inherit and self.on_birth is not None and parent >= 0:
+            self.on_birth(k, parent)
         self.worth[k], self.age[k] = self.cw[c], 0
         self.c_on[c] = False
         self.born += 1
@@ -158,6 +167,7 @@ class ErrorGrowth:
         heir = int(others[(self.P[others] @ self.P[k]).argmax()]) if others.size else -1
         if self.on_prune is not None:
             self.on_prune(k, heir)
+        self.deaths.append((self.t, int(self.age[k])))
         self.P[k] = 0
         self.worth[k] = self.age[k] = 0
         self.died += 1

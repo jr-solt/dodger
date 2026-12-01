@@ -35,7 +35,7 @@ class PatchAgent:
                  max_scenes=3000, motor_decay=0.8, eta=0.05, explore=0.05,
                  pretrain=20000, learn=True, reflex=0.0, reflex_white=0.06,
                  centered=False, motion=False, motion_trace=0.0, grow_rule="novelty",
-                 node_cost=0.01, seed=0):
+                 node_cost=0.01, grow_kw=None, seed=0):
         self.rng = np.random.default_rng(seed)
         self.res = res
         self.patch, self.stride, self.grid = patch, stride, grid
@@ -53,8 +53,9 @@ class PatchAgent:
         self.n_types = 0
         # grow_rule "error": types live on the reconstruction error they remove and
         # pay `node_cost` per step (grow_error.py); max_types is then only an allocation
-        self.grow_rule, self.node_cost = grow_rule, node_cost
-        self.pgrow = ErrorGrowth(self.T, node_cost, self._prune_patch) \
+        self.grow_rule, self.node_cost, self.grow_kw = grow_rule, node_cost, grow_kw or {}
+        self.pgrow = ErrorGrowth(self.T, node_cost, self._prune_patch,
+                                 on_birth=self._birth_patch, **self.grow_kw) \
             if grow_rule == "error" else None
         self.type_hits = np.zeros((max_types, 2))       # diagnostics: foe / food
         self.mode = mode
@@ -133,6 +134,9 @@ class PatchAgent:
     def _prune_patch(self, k, heir):
         """Patch type k died (error growth): clear what hangs on it."""
         self.type_hits[k] = 0
+
+    def _birth_patch(self, k, parent):
+        """Patch type k split off `parent` (error growth with inherit)."""
 
     def n_alive_types(self):
         return self.pgrow.n_alive if getattr(self, "pgrow", None) is not None else self.n_types

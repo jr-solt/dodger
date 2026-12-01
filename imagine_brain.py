@@ -620,7 +620,8 @@ class ObjectAgent(ImagineAgent):
         self.n_obj = 0
         # error growth (PLAN step 2): object types also live on the error they remove
         self.ogrow = ErrorGrowth(self.O, self.node_cost if obj_cost is None else obj_cost,
-                                 self._prune_obj) if self.grow_rule == "error" else None
+                                 self._prune_obj, on_birth=self._birth_obj,
+                                 **self.grow_kw) if self.grow_rule == "error" else None
         self.lit_obj = self.lit_obj_pos = np.zeros(0, int)
         self.topdown, self.td_lr = topdown, td_lr
         if topdown:
@@ -771,6 +772,33 @@ class ObjectAgent(ImagineAgent):
             self.Tdown[k] = 0
             self.type_seen[k] = 0
 
+    def _birth_patch(self, k, parent):
+        """New patch type k splits inputs off `parent`: objects that held the parent
+        also hold k, so object matching doesn't jump when the split happens."""
+        self.O[:, k] = self.O[:, parent]
+        nz = np.flatnonzero(self.O[:, k])
+        self.O[nz] /= np.linalg.norm(self.O[nz], axis=1, keepdims=True)
+        if getattr(self, "topdown", False):
+            self.G[:, k] = self.G[:, parent]
+            self.Tdown[k] = self.Tdown[parent]
+            self.type_seen[k] = min(self.type_seen[parent], 10)
+
+    def _birth_obj(self, o, parent):
+        """New object type o starts from its parent's value links and shift kernels
+        (a refinement of what the parent stood for), not from nothing."""
+        for A in (self.w_pain, self.w_rew, self.c_pain, self.c_rew):
+            A[o] = A[parent]
+        self.K[:, o] = self.K[:, parent]
+        if getattr(self, "body_on", False):
+            for key in self.ctx_K:
+                self.ctx_K[key][:, o] = self.ctx_K[key][:, parent]
+                self.ctx_n[key][:, o] = self.ctx_n[key][:, parent]
+            self.ctx_VK.clear()
+        self.VK = None
+        if getattr(self, "topdown", False):
+            self.G[o] = self.G[parent]
+            self.td_seen[o] = min(self.td_seen[parent], 10)
+
     def _prune_obj(self, o, heir):
         """Object type o died: clear every map and link indexed by it."""
         for A in (self.F, self.w_pain, self.w_rew, self.c_pain, self.c_rew):
@@ -893,6 +921,10 @@ class WholeObjectAgent(ObjectAgent):
         if heir >= 0:
             self.Gw[:, heir] = np.minimum(self.Gw[:, heir] + self.Gw[:, k], 1)
         self.Gw[:, k] = 0
+
+    def _birth_patch(self, k, parent):
+        super()._birth_patch(k, parent)
+        self.Gw[:, k] = self.Gw[:, parent]
 
     def _prune_obj(self, o, heir):
         """Wholes that held part o now hold its heir."""
