@@ -795,6 +795,46 @@ Forage, `whole --body` (hand-made contexts), 100k steps, mean of 2k-step windows
     300 object types still score best.
   - The plan's second error, value, is the missing piece: a type should also be
     worth what value prediction loses without it.
+
+**Value in worth (`value_worth`, object types only):**
+- **Types:** if a type is merged into its nearest type (its heir), the value read
+  at its lit positions changes by Δ, from its own links to the heir's. Worth +=
+  `value_worth` × Δ² (pain and reward).
+- **Candidates:** shadow value links, fitted by LMS to the residual of the shared
+  value error on the positions they would take over. Each candidate's error includes
+  its own readout. Worth += `value_worth` × (shadow readout)².
+- **Scale:** the Δ² values are ~1000× smaller than the reconstruction worth, so
+  weights of 300–3000 were tried.
+- **Dropped variants:**
+  - Starting a promoted type from its parent's links plus its shadow links made the
+    value links blow up (score ≈ 0).
+  - The first shadow rule, without its own readout in the error, integrated the
+    error and diverged.
+
+| `value_worth` (cost 0.01, `z=2`) | Score | Foe hits | Food | Object types |
+|---|---|---|---|---|
+| 0 (3 seeds) | +0.76 / +0.74 / +0.74 | 7.7–9.1% | 82–83% | ~192 |
+| 300 | +0.76 | 7.1% | 83.2% | 203 |
+| **1000 (3 seeds)** | **+0.73 / +0.73 / +0.77** | 6.6–11.2% | 81–84% | ~200 |
+| 3000 | +0.76 | 5.1% | 81.2% | 207 |
+| 1000, cost 0.02 | +0.76 | 13.9% | 89.7% | — |
+
+- **No gain:** +0.74 mean at weight 1000, against +0.75 without value and +0.79 for
+  novelty. The cost range is not wider: cost 0.02 still merges food with foe
+  (hits 14%).
+- **Why:** value only reaches pruning, not growth.
+  - At weight 1000, value is ~70% of the worth of existing types (Δ² summed ≈ 0.012
+    per step), so it keeps them alive.
+  - Candidates' shadow links stay near zero (value part ≈ 0). The types already lit
+    at the same positions absorb the shared error, leaving no residual for a
+    candidate to explain.
+  - So no type is ever *born* for value, which is what splitting a food part from a
+    foe part needs.
+- **What could work instead:**
+  - Credit value error locally: seed candidates from inputs lit just before large
+    value surprises.
+  - Or split a type whose value error stays high and bimodal: the same type is
+    followed by both food and pain.
 - **Speed:** with 4 runs in parallel, each numpy process started several BLAS threads.
   Small matrix products then ran ~15× slower (11 ms instead of 0.7 ms). `train.py`
   now defaults to one thread per run: 100k steps take ~10 min instead of 1–2.5 h.

@@ -47,3 +47,12 @@
 [       learn] step   94000  hit rate 17.1%  (13/76)  food caught 90.0%  score +0.73    894s
 [       learn] step   96000  hit rate 11.4%  (10/88)  food caught 87.3%  score +0.76    919s
 [       learn] step   98000  hit rate  8.0%  (7/87)  food caught 91.2%  score +0.83    941s
+[       learn] step  100000  hit rate 10.3%  (9/87)  food caught 87.3%  score +0.77    964s
+patch: alive 200 slots 200 born 206 died 6 full 0  worth pct5/50/95 [0.0088 0.0243 0.1225]
+  alive per 5k: [139, 153, 161, 170, 176, 179, 184, 188, 192, 194, 196, 196, 195, 197, 197, 197, 198, 198, 199]
+  dead types' age: median 3082, <5k 67%
+object: alive 195 slots 195 born 214 died 19 full 0  worth pct5/50/95 [0.0225 0.0789 1.9626]
+  alive per 5k: [105, 130, 147, 156, 166, 171, 172, 171, 171, 168, 171, 174, 176, 180, 184, 185, 188, 191]
+  dead types' age: median 41894, <5k 0%
+value part of worth (running mean per step): types 0.2069, candidates 0.0000; total type worth 158.2337
+Final (last 5 windows): hit 10.1% food 86.5% score +0.76
