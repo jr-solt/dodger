@@ -48,6 +48,8 @@ grow and outcome links already learn.
 import numpy as np
 from numpy.lib.stride_tricks import sliding_window_view
 
+from grow_error import ErrorGrowth
+
 from patch_brain import PatchAgent
 
 # image-grid shift (rows, cols) of the view per move: 0 stay, 1 left, 2 right, 3 up, 4 down
@@ -609,13 +611,16 @@ class ObjectAgent(ImagineAgent):
     """
 
     def __init__(self, obj_win=7, obj_new_at=0.6, obj_lr=0.02, max_obj=300,
-                 obj_start=5000, topdown=True, td_lr=0.01, **kw):
+                 obj_start=5000, topdown=True, td_lr=0.01, obj_cost=None, **kw):
         self.obj_win, self.obj_new_at, self.obj_lr = obj_win, obj_new_at, obj_lr
         self.obj_start = obj_start
         self.max_obj = max_obj
         super().__init__(**kw)
         self.O = np.zeros((max_obj, self.max_types))   # object prototypes (unit)
         self.n_obj = 0
+        # error growth (PLAN step 2): object types also live on the error they remove
+        self.ogrow = ErrorGrowth(self.O, self.node_cost if obj_cost is None else obj_cost,
+                                 self._prune_obj) if self.grow_rule == "error" else None
         self.lit_obj = self.lit_obj_pos = np.zeros(0, int)
         self.topdown, self.td_lr = topdown, td_lr
         if topdown:
@@ -746,6 +751,48 @@ class ObjectAgent(ImagineAgent):
     def max_feat_types(self):
         return self.max_obj
 
+    def n_alive_obj(self):
+        og = getattr(self, "ogrow", None)
+        return og.n_alive if og is not None else self.n_obj
+
+    def _prune_patch(self, k, heir):
+        """Patch type k died: objects that held it now hold its heir instead
+        (merge, not delete), and its feedback synapses go to the heir."""
+        super()._prune_patch(k, heir)
+        if heir >= 0:
+            self.O[:, heir] += self.O[:, k]
+        self.O[:, k] = 0
+        nz = np.flatnonzero(self.O.any(1))
+        self.O[nz] /= np.linalg.norm(self.O[nz], axis=1, keepdims=True)
+        if getattr(self, "topdown", False):
+            if heir >= 0:
+                self.G[:, heir] = np.minimum(self.G[:, heir] + self.G[:, k], 1)
+            self.G[:, k] = 0
+            self.Tdown[k] = 0
+            self.type_seen[k] = 0
+
+    def _prune_obj(self, o, heir):
+        """Object type o died: clear every map and link indexed by it."""
+        for A in (self.F, self.w_pain, self.w_rew, self.c_pain, self.c_rew):
+            A[o] = 0
+        for A in self.F_hist:
+            A[o] = 0
+        if self.B_prev is not None:
+            self.B_prev[o] = 0
+        self.K[:, o] = 0
+        if getattr(self, "body_on", False):
+            for key in self.ctx_K:
+                self.ctx_K[key][:, o] = 0
+                self.ctx_n[key][:, o] = 0
+            self.ctx_VK.clear()
+            for c in getattr(self, "cand", {}).values():
+                c["K"][:, :, :, o] = 0
+                c["n"][..., o] = 0
+        self.VK = None
+        if getattr(self, "topdown", False):
+            self.G[o] = 0
+            self.td_seen[o] = 0
+
     def n_feat_types(self):
         return self.n_obj
 
@@ -772,16 +819,20 @@ class ObjectAgent(ImagineAgent):
         X = np.zeros((pos.size, self.max_types))
         X[:, :n] = H[:, pos // g, pos % g].T
         X /= np.linalg.norm(X, axis=1, keepdims=True)
-        if self.n_obj:
+        grow = self.learn_on and self.t > self.obj_start   # patch vocabulary first
+        og = getattr(self, "ogrow", None)
+        if og is not None:
+            best, bsim = og.match(X, grow)
+            self.n_obj = og.n
+        elif self.n_obj:
             sim = X @ self.O[: self.n_obj].T
             best = sim.argmax(1)
             bsim = sim[np.arange(pos.size), best]
         else:
             best = np.zeros(pos.size, int)
             bsim = np.full(pos.size, -1.0)
-        grow = self.learn_on and self.t > self.obj_start   # patch vocabulary first
         novel = np.flatnonzero(bsim < self.obj_new_at)
-        if grow and novel.size and self.n_obj < self.max_obj:
+        if grow and novel.size and self.n_obj < self.max_obj and og is None:
             i = novel[0]
             self.O[self.n_obj] = X[i]
             best[i], bsim[i] = self.n_obj, 1.0
@@ -836,6 +887,23 @@ class WholeObjectAgent(ObjectAgent):
         self.pix_win = 29
         self.Gpix = np.zeros((max_whole, self.pix_win, self.pix_win), np.float32)
         self.lit_whole = self.lit_whole_pos = np.zeros(0, int)
+
+    def _prune_patch(self, k, heir):
+        super()._prune_patch(k, heir)
+        if heir >= 0:
+            self.Gw[:, heir] = np.minimum(self.Gw[:, heir] + self.Gw[:, k], 1)
+        self.Gw[:, k] = 0
+
+    def _prune_obj(self, o, heir):
+        """Wholes that held part o now hold its heir."""
+        super()._prune_obj(o, heir)
+        if heir >= 0:
+            self.Wp[:, heir] += self.Wp[:, o]
+            self.whole_kind[:, heir] += self.whole_kind[:, o]
+        self.Wp[:, o] = 0
+        self.whole_kind[:, o] = 0
+        nz = np.flatnonzero(self.Wp.any(1))
+        self.Wp[nz] /= np.linalg.norm(self.Wp[nz], axis=1, keepdims=True)
 
     @staticmethod
     def _groups(occ):

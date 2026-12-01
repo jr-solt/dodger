@@ -178,6 +178,13 @@ def main():
                    help="with --ctx-grow: add N irrelevant, slowly flipping random bits as candidates")
     p.add_argument("--ctx-split", type=float, default=6.0,
                    help="with --ctx-grow: split when the residual t-statistic exceeds this")
+    p.add_argument("--grow-rule", choices=["novelty", "error"], default="novelty",
+                   help="patch/object types: grow by novelty up to a cap, or live on the "
+                        "reconstruction error they remove and pay --node-cost (PLAN step 2)")
+    p.add_argument("--node-cost", type=float, default=0.01,
+                   help="with --grow-rule error: cost per type per step (error units)")
+    p.add_argument("--obj-cost", type=float, default=None,
+                   help="with --grow-rule error: object-type cost (default: --node-cost)")
     p.add_argument("--pretrain", type=int, default=20000,
                    help="grow brain: steps of watching only (random moves, no links)")
     p.add_argument("--modes", nargs="+", choices=MODES, help="subset for --compare")
@@ -210,6 +217,10 @@ def main():
         agent_kw["horizon"] = args.horizon
         agent_kw["motion"] = args.motion
         agent_kw["body"] = args.body
+        if args.grow_rule == "error":
+            agent_kw.update(grow_rule="error", node_cost=args.node_cost, max_types=512)
+            if args.brain != "imagine":
+                agent_kw.update(obj_cost=args.obj_cost, max_obj=512)
         if args.body:
             agent_kw["body_value"] = args.body_value
             agent_kw["place_bins"] = args.place_bins
@@ -237,12 +248,16 @@ def main():
         if getattr(agent, "ctx_grow", False):
             print(agent.ctx_report())
         if isinstance(agent, ObjectAgent):
-            print(f"  object types {agent.n_obj}")
+            print(f"  object types {agent.n_alive_obj()} (slots used {agent.n_obj})")
+            for name, g in (("patch", agent.pgrow), ("object", getattr(agent, "ogrow", None))):
+                if g is not None:
+                    print(f"  {name} growth: born {g.born} died {g.died} full {g.full}  "
+                          f"alive by 10k: {[h[1] for h in g.hist[9::10]]}")
         elif isinstance(agent, ImagineAgent) and agent.learn_on:
             save_outcome_maps(agent, os.path.join(args.out, f"outcomes_{tag}.png"))
         if isinstance(agent, PatchAgent) and agent.learn_on:
             save_patch_types(agent, os.path.join(args.out, f"patch_types_{tag}.png"))
-            print(f"  patch types {agent.n_types}, scene nodes {agent.n_scenes}")
+            print(f"  patch types {agent.n_alive_types()}, scene nodes {agent.n_scenes}")
         if isinstance(agent, GrowingAgent):
             print(f"  pattern nodes grown: {agent.n}")
         if isinstance(agent, MatrixAgent):

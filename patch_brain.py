@@ -24,6 +24,8 @@ and scene nodes grow, no links are learned.
 import numpy as np
 from numpy.lib.stride_tricks import sliding_window_view
 
+from grow_error import ErrorGrowth
+
 
 class PatchAgent:
     def __init__(self, res=32, n_actions=5, patch=5, stride=2, grid=4,
@@ -32,7 +34,8 @@ class PatchAgent:
                  scene_new_at=0.8, scene_decay=0.6, scene_lr=0.05,
                  max_scenes=3000, motor_decay=0.8, eta=0.05, explore=0.05,
                  pretrain=20000, learn=True, reflex=0.0, reflex_white=0.06,
-                 centered=False, motion=False, motion_trace=0.0, seed=0):
+                 centered=False, motion=False, motion_trace=0.0, grow_rule="novelty",
+                 node_cost=0.01, seed=0):
         self.rng = np.random.default_rng(seed)
         self.res = res
         self.patch, self.stride, self.grid = patch, stride, grid
@@ -48,6 +51,11 @@ class PatchAgent:
         self.motion, self.prev_frame, self.motion_trace = motion, None, motion_trace
         self.T = np.zeros((max_types, patch * patch * (3 if motion else 1)))  # prototypes
         self.n_types = 0
+        # grow_rule "error": types live on the reconstruction error they remove and
+        # pay `node_cost` per step (grow_error.py); max_types is then only an allocation
+        self.grow_rule, self.node_cost = grow_rule, node_cost
+        self.pgrow = ErrorGrowth(self.T, node_cost, self._prune_patch) \
+            if grow_rule == "error" else None
         self.type_hits = np.zeros((max_types, 2))       # diagnostics: foe / food
         self.mode = mode
         self.n_feat = max_types * grid * grid
@@ -93,7 +101,10 @@ class PatchAgent:
             self.lit_raw = np.zeros((0, self.patch * self.patch))
             return np.zeros(0, int)
         X = P[live] / norms[live, None]
-        if self.n_types:
+        if getattr(self, "pgrow", None) is not None:
+            best, bsim = self.pgrow.match(X, grow)
+            self.n_types = self.pgrow.n
+        elif self.n_types:
             sim = X @ self.T[: self.n_types].T
             best = sim.argmax(axis=1)
             bsim = sim[np.arange(len(live)), best]
@@ -101,7 +112,8 @@ class PatchAgent:
             best = np.zeros(len(live), int)
             bsim = np.full(len(live), -1.0)
         novel = np.flatnonzero(bsim < self.patch_new_at)
-        if grow and novel.size and self.n_types < self.max_types:
+        if grow and novel.size and self.n_types < self.max_types \
+                and getattr(self, "pgrow", None) is None:
             i = novel[0]                                # one new type per frame
             self.T[self.n_types] = X[i]
             best[i], bsim[i] = self.n_types, 1.0
@@ -117,6 +129,13 @@ class PatchAgent:
         self.lit_raw = P[pos, : self.patch * self.patch]  # raw pixels of lit patches
         ry, rx = self.region[pos // self.n_pos], self.region[pos % self.n_pos]
         return np.unique(types * self.grid * self.grid + ry * self.grid + rx)
+
+    def _prune_patch(self, k, heir):
+        """Patch type k died (error growth): clear what hangs on it."""
+        self.type_hits[k] = 0
+
+    def n_alive_types(self):
+        return self.pgrow.n_alive if getattr(self, "pgrow", None) is not None else self.n_types
 
     # --- central brain ------------------------------------------------------
     def _scenes(self, grow):
