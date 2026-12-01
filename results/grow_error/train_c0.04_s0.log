@@ -23,3 +23,33 @@
 [       learn] step   46000  hit rate 25.0%  (22/88)  food caught 92.3%  score +0.67    230s
 [       learn] step   48000  hit rate 13.5%  (12/89)  food caught 87.2%  score +0.74    244s
 [       learn] step   50000  hit rate 13.8%  (11/80)  food caught 90.8%  score +0.77    257s
+[       learn] step   52000  hit rate  6.9%  (6/87)  food caught 82.3%  score +0.75    271s
+[       learn] step   54000  hit rate 12.8%  (10/78)  food caught 91.0%  score +0.78    285s
+[       learn] step   56000  hit rate 21.0%  (17/81)  food caught 93.0%  score +0.72    299s
+[       learn] step   58000  hit rate 24.4%  (19/78)  food caught 98.9%  score +0.75    314s
+[       learn] step   60000  hit rate 13.1%  (11/84)  food caught 86.7%  score +0.74    327s
+[       learn] step   62000  hit rate 17.2%  (17/99)  food caught 85.3%  score +0.68    341s
+[       learn] step   64000  hit rate 14.8%  (13/88)  food caught 91.0%  score +0.76    354s
+[       learn] step   66000  hit rate 15.0%  (12/80)  food caught 85.1%  score +0.70    368s
+[       learn] step   68000  hit rate 17.6%  (16/91)  food caught 90.8%  score +0.73    382s
+[       learn] step   70000  hit rate 20.7%  (17/82)  food caught 86.9%  score +0.66    395s
+[       learn] step   72000  hit rate 18.8%  (15/80)  food caught 83.9%  score +0.65    409s
+[       learn] step   74000  hit rate 12.5%  (10/80)  food caught 89.7%  score +0.77    422s
+[       learn] step   76000  hit rate  9.8%  (8/82)  food caught 86.9%  score +0.77    437s
+[       learn] step   78000  hit rate 22.2%  (18/81)  food caught 91.9%  score +0.70    451s
+[       learn] step   80000  hit rate 24.4%  (21/86)  food caught 90.1%  score +0.66    465s
+[       learn] step   82000  hit rate 15.6%  (15/96)  food caught 87.1%  score +0.72    480s
+[       learn] step   84000  hit rate 14.1%  (11/78)  food caught 97.8%  score +0.84    494s
+[       learn] step   86000  hit rate 13.2%  (12/91)  food caught 90.8%  score +0.78    507s
+[       learn] step   88000  hit rate  6.5%  (6/93)  food caught 94.5%  score +0.88    521s
+[       learn] step   90000  hit rate 12.5%  (11/88)  food caught 89.9%  score +0.77    535s
+[       learn] step   92000  hit rate 28.9%  (24/83)  food caught 94.0%  score +0.65    550s
+[       learn] step   94000  hit rate 14.8%  (12/81)  food caught 87.1%  score +0.72    564s
+[       learn] step   96000  hit rate 34.2%  (26/76)  food caught 92.3%  score +0.58    577s
+[       learn] step   98000  hit rate 21.7%  (18/83)  food caught 91.7%  score +0.70    592s
+[       learn] step  100000  hit rate 18.3%  (15/82)  food caught 86.9%  score +0.69    607s
+patch: alive 97 slots 99 born 125 died 28 full 0  worth pct5/50/95 [0.025  0.0694 0.198 ]
+  alive per 5k: [75, 79, 80, 80, 84, 84, 87, 89, 91, 90, 94, 93, 94, 96, 94, 94, 95, 96, 99]
+object: alive 118 slots 126 born 533 died 415 full 0  worth pct5/50/95 [0.0032 0.0293 0.0676]
+  alive per 5k: [84, 93, 99, 96, 100, 104, 109, 113, 119, 113, 116, 112, 117, 112, 114, 106, 118, 109, 118]
+Final (last 5 windows): hit 23.6% food 90.4% score +0.67

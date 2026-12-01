@@ -687,12 +687,77 @@ Forage, `whole --shift learned --shared-error --chain 0.9 --delay 3 --body`, 100
   Corners improve over the hand-made contexts: a grown corner context starts from
   its parent wall's kernel (the candidate learned inside it), not from the general
   kernel, which was the fix section 14 asked for.
-- **Cost:** each context keeps 2 × (number of bits) candidate kernels; runs were
-  ~5× slower (4 runs in parallel, ~2 h each). Candidates could be dropped for bits
-  whose t stays low, or evaluated on a subset of moves/types.
+- **Cost:** each context keeps 2 × (number of bits) candidate kernels. Runs seemed
+  ~5× slower, but that was BLAS thread contention between 4 parallel runs (fixed in
+  section 16). With one thread per run, `--ctx-grow` costs nothing measurable
+  (201 s vs 198 s for 30k steps).
 - **Not done yet:** pruning or merging contexts (PLAN rule 2); the tree only grows.
   Splits keep coming slowly (last ones at 60–90k steps); whether it stops on its own
   needs longer runs.
+
+### 16. Patch and object types grown on error (`--grow-rule error`, `grow_error.py`, `results/grow_error/`; PLAN step 2)
+
+Novelty growth adds a type whenever an input matches no type well (cosine < 0.6),
+until a hand-set cap. The current agent fills both caps (200 patch types, 300 object
+types). The new rule is the same for both layers: a type lives on the reconstruction
+error it removes and pays a fixed cost per step.
+
+- **Error:** inputs are unit vectors (a 5×5 patch; a 7×7 window of patch-type counts).
+  A type reconstructs an input by projection, leaving error 1 − sim². With no
+  matching type, the error is 1.
+- **Worth of a type:** the error that would come back without it, i.e.
+  sim(best)² − sim(second best)² on every input it wins. It is a running average,
+  count-based at first, then over 5k steps. A near-duplicate is worth ~0 because its
+  twin is second best.
+- **Pay:** every type costs `--node-cost` per step (one number for both layers).
+  - **Prune slowly:** below half the cost after a 3k-step grace period, the type
+    dies.
+  - **Merge, don't delete:** a dead patch type hands its object-prototype weights
+    and feedback synapses to its nearest surviving type. A dead object type clears
+    its value links, shift kernels and maps.
+- **Grow fast, on persistent error:**
+  - Each step, the worst-reconstructed input seeds one of 16 candidates, unless a
+    candidate already beats its type.
+  - Candidates don't light up. They only measure the error they *would* remove and
+    drift toward the inputs they would win.
+  - Worth > cost for 100 steps → the candidate becomes a type. A one-off pattern
+    never pays.
+- **No caps:** arrays are preallocated for 512 types; dead slots are reused.
+
+Forage, `whole --body` (hand-made contexts), 100k steps, mean of 2k-step windows over
+60–100k (`summary.py`):
+
+| Growth | Seed | Foe hits | Food | Score | Patch types | Object types (born / died) |
+|---|---|---|---|---|---|---|
+| novelty, caps 200/300 | 0 | 7.8% | 86.0% | +0.78 | 200 (cap) | 300 (cap) |
+| novelty, caps 200/300 | 1 | 6.1% | 87.4% | +0.81 | 200 (cap) | 300 (cap) |
+| error, cost 0.005 | 0 | 3.3% | 53.9% | +0.51 | 445 | 510 (cap; 1602 / 1092) |
+| error, cost 0.01 | 0 | 5.2% | 72.8% | +0.68 | 279 | 340 (1298 / 958) |
+| **error, cost 0.02** | 0 | 8.8% | 86.1% | **+0.77** | **177** | **216** (840 / 624) |
+| **error, cost 0.02** | 1 | 6.1% | 86.1% | **+0.80** | **174** | **214** (895 / 681) |
+| error, cost 0.04 | 0 | 17.6% | 89.7% | +0.72 | 97 | 118 (533 / 415) |
+| error, cost 0.08 | 0 | 17.3% | 91.2% | +0.74 | 48 | 54 (150 / 96) |
+
+- **At cost 0.02 it matches novelty growth** (+0.77/+0.80 vs +0.78/+0.81) with
+  ~12% fewer patch types and ~28% fewer object types. No cap or novelty threshold is
+  needed; one cost replaces them.
+- **Size settles.**
+  - Patch types: about 165 by 30k steps, then 170–177.
+  - Object types: still creeping up slowly (about 205 → 215 over 50–100k).
+- **The cost trades food against foes:**
+  - **Too many types (cheap):** value is spread over many rarely-lit nodes, and food
+    catching learns slowly (54% at 0.005).
+  - **Too few (expensive):** food and foe parts share types, so the agent approaches
+    foes too (17% hits).
+  - The working range is narrow (0.01–0.04). Whether 0.02 transfers to other tasks is
+    step 5's test.
+- **Churn:** object types turn over a lot (840 born, 624 died at 0.02). Many
+  candidates pay for a while, then lose to later types. Patch types are stable
+  (287 born, 110 died).
+- **Not tested yet:** Pong (deferred to the end).
+- **Speed:** with 4 runs in parallel, each numpy process started several BLAS threads.
+  Small matrix products then ran ~15× slower (11 ms instead of 0.7 ms). `train.py`
+  now defaults to one thread per run: 100k steps take ~10 min instead of 1–2.5 h.
 
 ## Open problems / next steps
 

@@ -30,6 +30,7 @@ signals available at that connection (plus broadcast reward/pain signals).
 | **`object --chain 0.9 --delay 3`** | `imagine_brain.py` | + outcomes linked to the view 3 frames earlier (close food looks like a foe) | **+0.74 to +0.76 (4 seeds), foe hits 9–11%** | — |
 | `whole ... --body` | `imagine_brain.py` | + wall touch; the learned view shift is kept per touch context, so what a move does at a wall is learned from vision | +0.78 to +0.81 (2 seeds), wall hits 16% → 9% | — |
 | `whole ... --body --ctx-grow` | `imagine_brain.py` | contexts grown, not hand-made: one context splits on the sense bit its shift residual correlates with | +0.78 / +0.82, wall hits 5–9%, corners 13–18% | — |
+| `whole ... --body --grow-rule error --node-cost 0.02` | `grow_error.py` | patch and object types live on the reconstruction error they remove and pay a cost per step; no caps | +0.77 / +0.80 with 175 patch, 215 object types (novelty: 200, 300 at cap) | — |
 
 Reflex alone: 3–6% hits on dodge, ≈ 0 on forage. Scores are from 100k steps on 1–2
 seeds; see [FINDINGS.md](FINDINGS.md).
@@ -129,6 +130,7 @@ Useful flags:
 | `--shift transitions` | learn type k at p → type k′ at p+d per move (sees sub-cell motion, growing balls) |
 | `--motion` | patches also see pixels that just turned on/off (direction) |
 | `--horizon N` | frames imagined ahead (default 4) |
+| `--grow-rule error` | patch/object types grow on persistent reconstruction error and are pruned by worth vs `--node-cost` (0.02 works on forage; `--obj-cost`) |
 | `--ctx-grow` | with `--body`: grow contexts from one by splitting on the bit the shift residual correlates with (`--ctx-distract N` test bits, `--ctx-split t`) |
 | `--body` | wall touch; learned view shift kept per touch context (`--body-value`, `--place-bins N`: body value, hurts) |
 | `--patch-mode {direct,scene}` | patch brain readout |
