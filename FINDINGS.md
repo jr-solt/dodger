@@ -639,6 +639,61 @@ worlds × 10k steps; `wall_eval.py`, `wall_eval.jsonl`):
     ambiguous edge.
   - Object permanence would fix that.
 
+### 15. Grown wall contexts (`--body --ctx-grow`, `results/ctx_grow/`; PLAN step 1)
+
+The hand-made rule "one context per pattern of touched walls" is replaced by growth.
+
+- **Start:** one context. Candidate sense bits: the 4 touch nodes, place bins > 0.5
+  (`--place-bins`), and `--ctx-distract N` irrelevant random bits that flip slowly
+  (mean run ~200 steps, like a wall stay). Distractors are only a test: they must
+  never be chosen.
+- **What triggers a split:** the context's own shift kernel predicts the next frame;
+  the signed residual of the *mean view shift* (observed minus predicted, averaged
+  over lit types) is kept per move, split by each bit's value. A context splits on
+  the bit whose on/off residual differs most (Welch t, max over moves and axes) once
+  t > 6 (`--ctx-split`) and both halves have 300 steps. The halves start from
+  candidate kernels learned all along on their half of the data.
+- **First try failed:** splitting on the *gain* in full-kernel prediction error
+  (unsplit vs split). The wall effect is one move out of five and is drowned by ball
+  motion: touch bits gained ~0%, distractors lost ~1%, and early non-stationarity
+  (object types still growing) let a slowly flipping distractor win the first split.
+  The signed residual is what "error that correlates with a node" means: at the left
+  wall, "move left" is always over-predicted.
+- **Separation** (40k-step diagnostic, no splits): touch t = 10–14; distractors
+  ≤ 3; place bins ≤ 8 (only the edge bins, which overlap a wall).
+
+Forage, `whole --shift learned --shared-error --chain 0.9 --delay 3 --body`, 100k steps,
+4 distractor bits:
+
+| | Splits made (all runs) | Score, last 10k (s0 / s1) | Wall-eval score |
+|---|---|---|---|
+| hand-made contexts (section 14) | — | +0.83 / — | +0.77 |
+| grown, touch + distractors | touch only: 7 / 6 splits | +0.74 / +0.81 | +0.78 |
+| grown, + place bins (7 per axis) | touch, once the right-edge x bin | +0.79 / +0.81 | +0.82 |
+
+- **It rediscovers the four walls** (first split in every run: down; then right,
+  left, up) **and corners** (e.g. down∧right, left∧up), and **never splits on a
+  distractor**. With place bins, it once took the right-edge place bin inside the
+  "down" context instead of right touch: a near-equivalent, relevant node.
+- Foe hits by place (`wall_eval.py`, 2 agents × 2 test worlds × 10k steps):
+
+  | | Open | Against a wall | In a corner |
+  |---|---|---|---|
+  | no body sense | 8.9% | 16.1% | 26.7% |
+  | hand-made contexts (with/without back-off pooled) | 7.8% | 8.6% | 25.6% |
+  | **grown, touch + distractors** | 9.3% | **8.8%** | **17.9%** |
+  | **grown, + place bins** | 5.4% | **5.1%** | **13.3%** |
+
+  Corners improve over the hand-made contexts: a grown corner context starts from
+  its parent wall's kernel (the candidate learned inside it), not from the general
+  kernel, which was the fix section 14 asked for.
+- **Cost:** each context keeps 2 × (number of bits) candidate kernels; runs were
+  ~5× slower (4 runs in parallel, ~2 h each). Candidates could be dropped for bits
+  whose t stays low, or evaluated on a subset of moves/types.
+- **Not done yet:** pruning or merging contexts (PLAN rule 2); the tree only grows.
+  Splits keep coming slowly (last ones at 60–90k steps); whether it stops on its own
+  needs longer runs.
+
 ## Open problems / next steps
 
 - **Strategy / walls:** the agent learns from vision how moves work at each wall

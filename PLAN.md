@@ -40,6 +40,7 @@ Today much of the middle is chosen by hand:
    - Drop the hand-made rule of one context per pattern of touched walls.
    - Start with one context. Split it on a body or sense node when shift-prediction error stays high and correlates with that node.
    - Success: it rediscovers the four walls (and maybe corners), matches the current `--body` result (wall hits 16% → 9%, score about +0.80), and doesn't split on irrelevant nodes.
+   - **Done** (`--ctx-grow`, FINDINGS 15): walls and corners rediscovered, no distractor splits, wall hits 5–9%, score +0.78/+0.82. Open: pruning/merging, cost (~5× slower), whether growth stops.
 2. **Patch types.**
    - Grow on next-frame or reconstruction error instead of novelty, with pruning and the cost, and no caps.
    - Compare with novelty growth on score and node count, in forage and Pong.
