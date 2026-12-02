@@ -18,6 +18,8 @@ import time
 for _v in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS"):
     os.environ.setdefault(_v, "1")
 
+import importlib.util
+
 import numpy as np
 
 from brain import Agent, RandomAgent
@@ -28,6 +30,8 @@ from patch_brain import PatchAgent, save_patch_types
 from imagine_brain import ImagineAgent, ObjectAgent, WholeObjectAgent, HabitAgent, save_outcome_maps
 from backprop_brain import BackpropAgent
 from world import BallWorld
+
+HAVE_MPL = importlib.util.find_spec("matplotlib") is not None  # images are optional
 
 MODES = ["random", "reflex", "learn", "learn+reflex"]
 
@@ -252,7 +256,7 @@ def main():
         curves[m] = curve
         with open(os.path.join(args.out, f"curve_{tag}.csv"), "w", newline="") as fh:
             csv.writer(fh).writerows([("step", "hit_rate", "food_rate"), *curve])
-        if isinstance(agent, OpacityAgent) and agent.learn_on:
+        if isinstance(agent, OpacityAgent) and agent.learn_on and HAVE_MPL:
             save_opacity_maps(agent, os.path.join(args.out, f"motor_{tag}.png"))
             print(f"  babbled {agent.n_babble / agent.n_steps:.0%} of steps, "
                   f"recall firings/step {agent.n_recall / agent.n_steps:.1f}")
@@ -268,18 +272,18 @@ def main():
                 if g is not None:
                     print(f"  {name} growth: born {g.born} died {g.died} full {g.full}  "
                           f"alive by 10k: {[h[1] for h in g.hist[9::10]]}")
-        elif isinstance(agent, ImagineAgent) and agent.learn_on:
+        elif isinstance(agent, ImagineAgent) and agent.learn_on and HAVE_MPL:
             save_outcome_maps(agent, os.path.join(args.out, f"outcomes_{tag}.png"))
-        if isinstance(agent, PatchAgent) and agent.learn_on:
+        if isinstance(agent, PatchAgent) and agent.learn_on and HAVE_MPL:
             save_patch_types(agent, os.path.join(args.out, f"patch_types_{tag}.png"))
             print(f"  patch types {agent.n_alive_types()}, scene nodes {agent.n_scenes}")
         if isinstance(agent, BackpropAgent):
             print(f"  weights {agent.n_params()}, last TD loss {agent.last_loss:.4f}")
         if isinstance(agent, GrowingAgent):
             print(f"  pattern nodes grown: {agent.n}")
-        if isinstance(agent, MatrixAgent):
+        if isinstance(agent, MatrixAgent) and HAVE_MPL:
             save_motor_maps(agent, os.path.join(args.out, f"motor_{tag}.png"))
-        if hasattr(agent, "cortex") and agent.learn_on:
+        if hasattr(agent, "cortex") and agent.learn_on and HAVE_MPL:
             save_features(agent, os.path.join(args.out, f"features_{tag}.png"))
     plot(curves, os.path.join(args.out, "hit_rate.png"), forage)
     print("\nFinal (mean of last 5 windows):")

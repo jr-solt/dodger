@@ -31,7 +31,7 @@ signals available at that connection (plus broadcast reward/pain signals).
 | `whole ... --body` | `imagine_brain.py` | + wall touch; the learned view shift is kept per touch context, so what a move does at a wall is learned from vision | +0.78 to +0.81 (2 seeds), wall hits 16% → 9% | — |
 | `whole ... --body --ctx-grow` | `imagine_brain.py` | contexts grown, not hand-made: one context splits on the sense bit its shift residual correlates with | +0.78 / +0.82, wall hits 5–9%, corners 13–18% | — |
 | `whole ... --body --grow-rule error --node-cost 0.02` | `grow_error.py` | patch and object types live on the reconstruction error they remove and pay a cost per step; no caps | +0.77 / +0.80 with 175 patch, 215 object types (novelty: 200, 300 at cap) | — |
-| `backprop` (baseline) | `backprop_brain.py` | **Not local:** standard double DQN, a conv net (302k weights, ≈ object brain's 305k) trained by backprop | +0.69 to +0.73 (3 seeds), foe hits 10–13%; +0.64 by 20k steps | — |
+| `backprop` (baseline) | `backprop_brain.py` | **Not local:** standard double DQN, a conv net (302k weights, ≈ object brain's 305k) trained by backprop | +0.69 to +0.73 (3 seeds), foe hits 10–13%. The object brain matches its learning speed when it acts from step 0 (`--pretrain 0`) | — |
 
 Reflex alone: 3–6% hits on dodge, ≈ 0 on forage. Scores are from 100k steps on 1–2
 seeds; see [FINDINGS.md](FINDINGS.md).

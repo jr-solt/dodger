@@ -96,6 +96,8 @@ then brought foe hits down to 9–11%: the brain now dodges foes *and* catches f
 7. **Learning first, then acting, helped only once acting was right.** A perception-only
    phase made little difference in the grow brain, but in the imagination brains
    outcome links and the shift could already learn while watching.
+   The object brain doesn't need it at all: acting from step 0 gives the same final
+   score, 20k steps sooner (section 17).
 8. **The world isn't the bottleneck.** Slower balls or faster movement raised food
    catching but not foe avoidance; the foe problem was in the value (lesson 3).
 9. **Behaviour was limited by time, not by size.** With good recognition, the brain
@@ -871,9 +873,10 @@ summary table.
 - **The local brain is a little better at the end:** +0.74 to +0.76 vs +0.69 to
   +0.73, with fewer foe hits (9–11% vs 10–13%). The gap is small: about 2 seed
   spreads.
-- **Backprop learns much sooner:** it scores +0.54 to +0.65 at 20k steps, while
-  still exploring heavily. Then it plateaus. From 20k to 100k it gains only ~0.05,
-  and windows swing by ±0.1 (foe hits 7–26%).
+- **Backprop is not faster; the watching phase was.** It scores +0.54 to +0.65 at
+  20k steps while the object brain is still only watching. Acting from step 0
+  (`--pretrain 0`, below), the object brain learns as fast as backprop. Backprop
+  gains only ~0.05 from 20k to 100k, and windows swing by ±0.1 (foe hits 7–26%).
 - **Longer discount hurts:** with γ 0.99, food falls to 74% (+0.61). With γ 0.95,
   the horizon is about 20 frames, close to the ~10 frames before impact in which food and foe
   can be told apart.
@@ -882,6 +885,26 @@ summary table.
 - **Caveats:** the DQN hyperparameters were not tuned. The setup is standard
   Atari-style, scaled down. Its 4-frame stack is a shorter memory than fading
   opacity.
+
+**Object brain acting from the start** (`--pretrain 0`: no watching phase; 5%
+exploration from step 0; `results/object_nopretrain/`). Object brain + chain 0.9 +
+delay 3 on forage, 100k steps. Scores are means over 2k-step windows. The last
+column matches the summary table (last 25k steps).
+
+| Run | 0–10k | 10–20k | 40–50k | 75–100k |
+|---|---|---|---|---|
+| object, no watching, seed 0 | +0.16 | +0.55 | +0.71 | +0.76 (foe 12%, food 88%) |
+| object, no watching, seed 1 | +0.18 | +0.43 | +0.69 | +0.73 (foe 11%, food 84%) |
+| object, no watching, seed 2 | +0.13 | +0.55 | +0.72 | +0.76 (foe 13%, food 89%) |
+| backprop, seeds 0–2 | +0.07 to +0.16 | +0.45 to +0.48 | +0.67 to +0.70 | +0.68 to +0.72 |
+| object with 20k watching (4 seeds) | random | random | — | +0.74 to +0.76 (foe 9–11%) |
+
+- **The watching phase isn't needed:** the final score is the same (+0.73 to
+  +0.76), and the brain is useful 20k steps sooner.
+- **Learning speed matches backprop:** at every point it is equal or slightly ahead,
+  at the same weight count. Object types still fill the 300 cap.
+- **What watching may buy:** foe hits at the end are 11–13% without it vs 9–11%
+  with it. This is within about 2 seed spreads.
 
 ## Open problems / next steps
 
