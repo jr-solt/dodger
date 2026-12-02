@@ -26,6 +26,7 @@ from opacity_brain import OpacityAgent, save_opacity_maps
 from grow_brain import GrowingAgent
 from patch_brain import PatchAgent, save_patch_types
 from imagine_brain import ImagineAgent, ObjectAgent, WholeObjectAgent, HabitAgent, save_outcome_maps
+from backprop_brain import BackpropAgent
 from world import BallWorld
 
 MODES = ["random", "reflex", "learn", "learn+reflex"]
@@ -41,6 +42,8 @@ def make_agent(mode, seed, reflex_strength, brain="old", pretrain=20000,
         return cls(reflex=1.0 if "reflex" in mode else 0.0, shift_mode=shift,
                    shared_error=shared_error, chain=chain, chain_mode=chain_mode, delay=delay, horizon=horizon, motion=motion, body=body, learn="learn" in mode, **kw,
                    pretrain=pretrain, seed=seed)
+    if brain == "backprop":
+        return BackpropAgent(learn="learn" in mode, pretrain=pretrain, seed=seed, **kw)
     if brain == "patch":
         return PatchAgent(reflex=1.0 if "reflex" in mode else 0.0, mode=patch_mode,
                           learn="learn" in mode, pretrain=pretrain, seed=seed)
@@ -152,7 +155,7 @@ def main():
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--window", type=int, default=2000)
     p.add_argument("--reflex", type=float, default=2.0, help="innate reflex strength")
-    p.add_argument("--brain", choices=["old", "matrix", "opacity", "grow", "patch", "imagine", "object", "whole", "habit"], default="old")
+    p.add_argument("--brain", choices=["old", "matrix", "opacity", "grow", "patch", "imagine", "object", "whole", "habit", "backprop"], default="old")
     p.add_argument("--relief", action="store_true",
                    help="reward when a foe passes without hitting (default on for opacity)")
     p.add_argument("--no-relief", action="store_true")
@@ -207,9 +210,12 @@ def main():
 
     modes = (args.modes or MODES) if args.compare else [args.mode]
     agent_kw = dict(gamma=args.gamma, trace_decay=args.trace_decay)
-    if args.brain in ("matrix", "opacity", "grow", "patch", "imagine", "object", "whole", "habit"):
+    if args.brain in ("matrix", "opacity", "grow", "patch", "imagine", "object", "whole", "habit",
+                      "backprop"):
         agent_kw = dict(brain=args.brain)
-    if args.brain in ("grow", "patch", "imagine", "object", "whole", "habit"):
+    if args.brain == "backprop":
+        agent_kw["gamma"] = args.gamma
+    if args.brain in ("backprop", "grow", "patch", "imagine", "object", "whole", "habit"):
         agent_kw["pretrain"] = args.pretrain
     if args.brain == "patch":
         agent_kw["patch_mode"] = args.patch_mode
@@ -263,6 +269,8 @@ def main():
         if isinstance(agent, PatchAgent) and agent.learn_on:
             save_patch_types(agent, os.path.join(args.out, f"patch_types_{tag}.png"))
             print(f"  patch types {agent.n_alive_types()}, scene nodes {agent.n_scenes}")
+        if isinstance(agent, BackpropAgent):
+            print(f"  weights {agent.n_params()}, last TD loss {agent.last_loss:.4f}")
         if isinstance(agent, GrowingAgent):
             print(f"  pattern nodes grown: {agent.n}")
         if isinstance(agent, MatrixAgent):
