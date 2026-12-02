@@ -124,7 +124,11 @@ def save_features(agent, path):
 
 
 def plot(curves, path, forage=False):
-    import matplotlib.pyplot as plt
+    try:
+        import matplotlib.pyplot as plt
+    except ImportError:
+        print("  (matplotlib not installed: no plot)")
+        return
     n = 3 if forage else 1
     fig, axes = plt.subplots(1, n, figsize=(8 * n if n == 1 else 15, 4.5), squeeze=False)
     axes = axes[0]

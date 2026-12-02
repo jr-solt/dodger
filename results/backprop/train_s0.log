@@ -12,3 +12,50 @@
 [       learn] step   24000  hit rate  5.8%  (5/86)  food caught 70.4%  score +0.65    271s
 [       learn] step   26000  hit rate  7.6%  (6/79)  food caught 75.0%  score +0.67    294s
 [       learn] step   28000  hit rate 12.8%  (11/86)  food caught 71.2%  score +0.58    317s
+[       learn] step   30000  hit rate 11.2%  (10/89)  food caught 79.5%  score +0.68    347s
+[       learn] step   32000  hit rate 21.8%  (17/78)  food caught 80.9%  score +0.59    375s
+[       learn] step   34000  hit rate  9.9%  (8/81)  food caught 80.0%  score +0.70    399s
+[       learn] step   36000  hit rate 11.0%  (8/73)  food caught 80.9%  score +0.70    424s
+[       learn] step   38000  hit rate 15.3%  (13/85)  food caught 82.9%  score +0.68    448s
+[       learn] step   40000  hit rate 15.1%  (13/86)  food caught 78.8%  score +0.64    471s
+[       learn] step   42000  hit rate 14.1%  (11/78)  food caught 83.1%  score +0.69    494s
+[       learn] step   44000  hit rate  9.1%  (8/88)  food caught 82.3%  score +0.73    516s
+[       learn] step   46000  hit rate  6.8%  (6/88)  food caught 80.8%  score +0.74    539s
+[       learn] step   48000  hit rate  7.9%  (7/89)  food caught 83.3%  score +0.75    564s
+[       learn] step   50000  hit rate 22.5%  (18/80)  food caught 80.5%  score +0.58    589s
+[       learn] step   52000  hit rate 11.5%  (10/87)  food caught 83.5%  score +0.72    613s
+[       learn] step   54000  hit rate 15.4%  (12/78)  food caught 86.5%  score +0.71    634s
+[       learn] step   56000  hit rate 13.6%  (11/81)  food caught 84.9%  score +0.71    655s
+[       learn] step   58000  hit rate 19.2%  (15/78)  food caught 81.8%  score +0.63    678s
+[       learn] step   60000  hit rate 14.3%  (12/84)  food caught 84.3%  score +0.70    699s
+[       learn] step   62000  hit rate 14.1%  (14/99)  food caught 88.2%  score +0.74    722s
+[       learn] step   64000  hit rate 14.8%  (13/88)  food caught 74.4%  score +0.60    746s
+[       learn] step   66000  hit rate  8.8%  (7/80)  food caught 80.5%  score +0.72    769s
+[       learn] step   68000  hit rate  8.8%  (8/91)  food caught 78.9%  score +0.70    795s
+[       learn] step   70000  hit rate  9.8%  (8/82)  food caught 76.2%  score +0.66    821s
+[       learn] step   72000  hit rate 20.0%  (16/80)  food caught 86.2%  score +0.66    848s
+[       learn] step   74000  hit rate 10.0%  (8/80)  food caught 79.3%  score +0.69    870s
+[       learn] step   76000  hit rate 11.0%  (9/82)  food caught 73.8%  score +0.63    893s
+[       learn] step   78000  hit rate 17.3%  (14/81)  food caught 87.2%  score +0.70    915s
+[       learn] step   80000  hit rate 17.4%  (15/86)  food caught 84.0%  score +0.67    940s
+[       learn] step   82000  hit rate 10.4%  (10/96)  food caught 87.1%  score +0.77    965s
+[       learn] step   84000  hit rate 21.8%  (17/78)  food caught 83.1%  score +0.61    988s
+[       learn] step   86000  hit rate 24.2%  (22/91)  food caught 81.6%  score +0.57   1012s
+[       learn] step   88000  hit rate 16.1%  (15/93)  food caught 82.2%  score +0.66   1036s
+[       learn] step   90000  hit rate  6.8%  (6/88)  food caught 81.0%  score +0.74   1057s
+[       learn] step   92000  hit rate  7.2%  (6/83)  food caught 78.6%  score +0.71   1081s
+[       learn] step   94000  hit rate 12.3%  (10/81)  food caught 74.1%  score +0.62   1104s
+[       learn] step   96000  hit rate 14.5%  (11/76)  food caught 84.6%  score +0.70   1127s
+[       learn] step   98000  hit rate 10.8%  (9/83)  food caught 82.1%  score +0.71   1146s
+[       learn] step  100000  hit rate  7.3%  (6/82)  food caught 79.8%  score +0.72   1169s
+  weights 302709, last TD loss 0.0203
+Traceback (most recent call last):
+  File "/home/user/dodger/train.py", line 290, in <module>
+    main()
+    ~~~~^^
+  File "/home/user/dodger/train.py", line 280, in main
+    plot(curves, os.path.join(args.out, "hit_rate.png"), forage)
+    ~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/user/dodger/train.py", line 127, in plot
+    import matplotlib.pyplot as plt
+ModuleNotFoundError: No module named 'matplotlib'

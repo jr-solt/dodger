@@ -43,6 +43,7 @@ forage, because it flees food too. That is why forage was introduced.
 | `object` + delay 3, no chain | 16–22% | 46–48% | +0.26 / +0.29 | yes |
 | `object` + local chain 0.9 + delay 3 | 10–14% | 79–81% | +0.67 / +0.69 | yes |
 | **`object` + chain 0.9 + delay 3 (current best)** | **9–11%** | **84–87%** | **+0.74 to +0.76 (4 seeds)** | **yes: dodges foes and catches food** |
+| `backprop` baseline: DQN conv net, 302k weights (not local) | 10–13% | 80–86% | +0.69 to +0.73 (3 seeds) | yes |
 
 The highest score (+0.35) comes from "approach every ball", which catches most food
 but walks into foes more than random does. The object brain is the first that really
@@ -838,6 +839,49 @@ Forage, `whole --body` (hand-made contexts), 100k steps, mean of 2k-step windows
 - **Speed:** with 4 runs in parallel, each numpy process started several BLAS threads.
   Small matrix products then ran ~15× slower (11 ms instead of 0.7 ms). `train.py`
   now defaults to one thread per run: 100k steps take ~10 min instead of 1–2.5 h.
+
+### 17. Baseline: a standard network trained by backprop (`--brain backprop`, `backprop_brain.py`, `results/backprop/`)
+
+For comparison: the usual deep-RL recipe, with the same eye, moves and reward, and
+about as many weights as the object brain uses for behaviour (patch types 5k +
+object prototypes 60k + value links 118k + shift kernels 122k ≈ 305k; the recall
+weights are left out).
+
+- **Network (302,709 weights, plain numpy):** last 4 frames → conv 16 × 5×5,
+  stride 2 (the same 14×14 grid as the patch layer) → conv 32 × 3×3, stride 2 →
+  fc 256 → 5 Q-values. All layers use ReLU.
+- **Learning:** double DQN, replay buffer of 100k steps, target net updated every
+  2k steps, 3-step returns, Huber loss, Adam (lr 2.5e-4), one batch of 32 every
+  step. Gradients were checked by finite differences (relative error 1e-9).
+- **Exploration:** ε falls from 1 to 0.05 over the first 20k steps. That matches the
+  object brain's 20k-step watching phase and its 5% exploration afterwards.
+- **Not built in:** nothing about balls, food, foes, shifts or depth.
+
+Forage, 100k steps. "End" is the mean of the last five 2k-step windows, as in the
+summary table.
+
+| Run | Foe hits (end) | Food (end) | Score (end) | Score, 60–100k mean | At 20k |
+|---|---|---|---|---|---|
+| γ 0.95, seed 0 | 10.4% | 79.8% | +0.69 | +0.68 | +0.65 |
+| γ 0.95, seed 1 | 12.9% | 82.0% | +0.69 | +0.71 | +0.64 |
+| γ 0.95, seed 2 | 13.2% | 85.9% | +0.73 | +0.71 | +0.54 |
+| γ 0.99, seed 0 | 12.7% | 73.8% | +0.61 | +0.63 | +0.64 |
+| object + chain 0.9 + delay 3 (4 seeds) | 9–11% | 84–87% | +0.74 to +0.76 | — | random moves (watching) |
+
+- **The local brain is a little better at the end:** +0.74 to +0.76 vs +0.69 to
+  +0.73, with fewer foe hits (9–11% vs 10–13%). The gap is small: about 2 seed
+  spreads.
+- **Backprop learns much sooner:** it scores +0.54 to +0.65 at 20k steps, while
+  still exploring heavily. Then it plateaus. From 20k to 100k it gains only ~0.05,
+  and windows swing by ±0.1 (foe hits 7–26%).
+- **Longer discount hurts:** with γ 0.99, food falls to 74% (+0.61). With γ 0.95,
+  the horizon is about 20 frames, close to the ~10 frames before impact in which food and foe
+  can be told apart.
+- **Cost:** about 12 ms per step in numpy (100k steps ≈ 20 min with 4 runs in
+  parallel). The object brain takes about 6 ms per step (100k steps ≈ 10 min).
+- **Caveats:** the DQN hyperparameters were not tuned. The setup is standard
+  Atari-style, scaled down. Its 4-frame stack is a shorter memory than fading
+  opacity, which suits the delay-3 trick.
 
 ## Open problems / next steps
 

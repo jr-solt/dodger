@@ -13,3 +13,49 @@
 [       learn] step   26000  hit rate 16.1%  (14/87)  food caught 83.8%  score +0.68    276s
 [       learn] step   28000  hit rate 19.3%  (16/83)  food caught 80.7%  score +0.61    300s
 [       learn] step   30000  hit rate 17.6%  (16/91)  food caught 76.3%  score +0.59    326s
+[       learn] step   32000  hit rate 23.7%  (18/76)  food caught 73.6%  score +0.50    351s
+[       learn] step   34000  hit rate  7.4%  (6/81)  food caught 84.7%  score +0.77    376s
+[       learn] step   36000  hit rate 16.9%  (15/89)  food caught 82.1%  score +0.65    402s
+[       learn] step   38000  hit rate 11.1%  (10/90)  food caught 80.5%  score +0.69    427s
+[       learn] step   40000  hit rate 12.6%  (11/87)  food caught 83.5%  score +0.71    452s
+[       learn] step   42000  hit rate 20.0%  (15/75)  food caught 83.7%  score +0.64    476s
+[       learn] step   44000  hit rate 10.8%  (9/83)  food caught 84.5%  score +0.74    500s
+[       learn] step   46000  hit rate 16.7%  (12/72)  food caught 83.0%  score +0.66    522s
+[       learn] step   48000  hit rate 18.4%  (16/87)  food caught 81.2%  score +0.63    544s
+[       learn] step   50000  hit rate 10.3%  (9/87)  food caught 83.8%  score +0.73    567s
+[       learn] step   52000  hit rate 20.0%  (16/80)  food caught 82.6%  score +0.63    592s
+[       learn] step   54000  hit rate 16.7%  (13/78)  food caught 80.9%  score +0.64    616s
+[       learn] step   56000  hit rate 15.1%  (13/86)  food caught 87.7%  score +0.73    639s
+[       learn] step   58000  hit rate 19.4%  (14/72)  food caught 85.1%  score +0.66    664s
+[       learn] step   60000  hit rate 26.2%  (21/80)  food caught 79.3%  score +0.53    686s
+[       learn] step   62000  hit rate 17.0%  (15/88)  food caught 84.8%  score +0.68    708s
+[       learn] step   64000  hit rate 15.1%  (11/73)  food caught 84.9%  score +0.70    736s
+[       learn] step   66000  hit rate 14.1%  (11/78)  food caught 84.3%  score +0.70    756s
+[       learn] step   68000  hit rate 21.0%  (17/81)  food caught 82.6%  score +0.62    782s
+[       learn] step   70000  hit rate 15.5%  (13/84)  food caught 86.6%  score +0.71    808s
+[       learn] step   72000  hit rate  6.6%  (5/76)  food caught 89.0%  score +0.82    834s
+[       learn] step   74000  hit rate 11.9%  (10/84)  food caught 77.1%  score +0.65    861s
+[       learn] step   76000  hit rate  6.0%  (5/83)  food caught 86.7%  score +0.81    885s
+[       learn] step   78000  hit rate 16.9%  (14/83)  food caught 85.7%  score +0.69    909s
+[       learn] step   80000  hit rate 11.6%  (10/86)  food caught 84.0%  score +0.72    933s
+[       learn] step   82000  hit rate 11.0%  (8/73)  food caught 84.9%  score +0.74    955s
+[       learn] step   84000  hit rate 13.3%  (11/83)  food caught 81.0%  score +0.68    975s
+[       learn] step   86000  hit rate 14.6%  (13/89)  food caught 89.7%  score +0.75   1002s
+[       learn] step   88000  hit rate 10.8%  (9/83)  food caught 78.3%  score +0.67   1029s
+[       learn] step   90000  hit rate 17.1%  (14/82)  food caught 88.2%  score +0.71   1051s
+[       learn] step   92000  hit rate 10.5%  (9/86)  food caught 87.7%  score +0.77   1074s
+[       learn] step   94000  hit rate 10.5%  (9/86)  food caught 85.0%  score +0.75   1097s
+[       learn] step   96000  hit rate 13.4%  (11/82)  food caught 87.1%  score +0.74   1122s
+[       learn] step   98000  hit rate 11.8%  (10/85)  food caught 82.9%  score +0.71   1146s
+[       learn] step  100000  hit rate 20.0%  (18/90)  food caught 86.8%  score +0.67   1171s
+  weights 302709, last TD loss 0.0106
+Traceback (most recent call last):
+  File "/home/user/dodger/train.py", line 290, in <module>
+    main()
+    ~~~~^^
+  File "/home/user/dodger/train.py", line 280, in main
+    plot(curves, os.path.join(args.out, "hit_rate.png"), forage)
+    ~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/user/dodger/train.py", line 127, in plot
+    import matplotlib.pyplot as plt
+ModuleNotFoundError: No module named 'matplotlib'
