@@ -906,6 +906,29 @@ column matches the summary table (last 25k steps).
 - **What watching may buy:** foe hits at the end are 11–13% without it vs 9–11%
   with it. This is within about 2 seed spreads.
 
+**With wall touch** (`--body`, `results/backprop_body/`). Backprop gets the 4
+touch bits of its last 4 frames. They feed fc1 next to the conv output (+4k
+weights, 306,805 in total). Like `whole --body`, it gets touch only, not position.
+Both brains act from step 0 (backprop: ε decays over 20k steps). Scores are means
+over 2k-step windows.
+
+| Run | 0–10k | 10–20k | 40–50k | 60–100k | Foe / food, 60–100k |
+|---|---|---|---|---|---|
+| backprop + touch, s0 / s1 / s2 | +0.10 / +0.10 / +0.09 | +0.44 / +0.44 / +0.45 | +0.74 / +0.69 / +0.72 | +0.72 / +0.72 / +0.73 | 11–12% / 83–85% |
+| backprop, vision only (same metric) | — | — | — | +0.68 / +0.71 / +0.71 | 13% / 81–85% |
+| `whole --body`, no watching, s0 / s1 / s2 | +0.12 / +0.09 / +0.15 | +0.52 / +0.48 / +0.53 | +0.78 / +0.76 / +0.69 | +0.80 / +0.81 / +0.74 | 5–7% / 81–87% |
+| `whole --body`, 20k watching (section 16) | random | random | — | +0.78 / +0.81 / +0.79 | 6–8% / 85–87% |
+
+- **Touch helps backprop a little:** +0.72 mean vs +0.70, with foe hits 11% vs 13%.
+  That is within about 1–2 seed spreads.
+- **The local brain's lead holds:** +0.78 to +0.79 mean vs +0.72. It hits about half
+  as many foes (5–7% vs 11–12%) and catches as much food.
+- **Learning speed:** the local brain is equal or slightly ahead at every point.
+- **Not measured:** the wall and corner breakdown (`results/body/wall_eval.py`). It
+  needs the trained agents, which these runs didn't save.
+- **Still unequal:** tuning and built-in structure favour the local brain; replay
+  favours backprop (see the caveats above).
+
 ## Open problems / next steps
 
 - **Strategy / walls:** the agent learns from vision how moves work at each wall
