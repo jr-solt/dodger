@@ -881,7 +881,7 @@ summary table.
   parallel). The object brain takes about 6 ms per step (100k steps ≈ 10 min).
 - **Caveats:** the DQN hyperparameters were not tuned. The setup is standard
   Atari-style, scaled down. Its 4-frame stack is a shorter memory than fading
-  opacity, which suits the delay-3 trick.
+  opacity.
 
 ## Open problems / next steps
 
