@@ -47,7 +47,7 @@ def make_agent(mode, seed, reflex_strength, brain="old", pretrain=20000,
                    shared_error=shared_error, chain=chain, chain_mode=chain_mode, delay=delay, horizon=horizon, motion=motion, body=body, learn="learn" in mode, **kw,
                    pretrain=pretrain, seed=seed)
     if brain == "backprop":
-        return BackpropAgent(learn="learn" in mode, pretrain=pretrain, seed=seed, **kw)
+        return BackpropAgent(learn="learn" in mode, pretrain=pretrain, body=body, seed=seed, **kw)
     if brain == "patch":
         return PatchAgent(reflex=1.0 if "reflex" in mode else 0.0, mode=patch_mode,
                           learn="learn" in mode, pretrain=pretrain, seed=seed)
@@ -223,6 +223,7 @@ def main():
         agent_kw = dict(brain=args.brain)
     if args.brain == "backprop":
         agent_kw["gamma"] = args.gamma
+        agent_kw["body"] = args.body
     if args.brain in ("backprop", "grow", "patch", "imagine", "object", "whole", "habit"):
         agent_kw["pretrain"] = args.pretrain
     if args.brain == "patch":

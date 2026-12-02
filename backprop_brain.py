@@ -14,6 +14,10 @@ links 118k + shift kernels 122k = ~305k):
     fc1    1152 -> 256, ReLU
     out    256 -> 5 Q-values (one per move)
 
+Body (`body=True`, train.py `--body`): the 4 wall-touch bits of the last 4
+frames (16 inputs) join the conv output at fc1 (+4k weights). Like the object
+brain's `--body`, only touch is used, not position.
+
 Learning: double DQN with experience replay, a target network, Huber loss,
 n-step returns and Adam. All weights learn from one global error, backpropagated
 through every layer (the thing the other brains avoid).
@@ -47,12 +51,13 @@ def col2im(dcols, shape, k, s):
 class ConvQNet:
     """Conv-conv-fc-fc Q-network with manual forward/backward passes."""
 
-    def __init__(self, in_ch=4, res=32, n_out=5, c1=16, c2=32, hidden=256, seed=0):
+    def __init__(self, in_ch=4, res=32, n_out=5, c1=16, c2=32, hidden=256, n_extra=0, seed=0):
         rng = np.random.default_rng(seed)
         self.k1, self.s1, self.k2, self.s2 = 5, 2, 3, 2
         h1 = (res - self.k1) // self.s1 + 1
         h2 = (h1 - self.k2) // self.s2 + 1
-        flat = c2 * h2 * h2
+        flat = c2 * h2 * h2 + n_extra
+        self.n_extra = n_extra
         he = lambda fan_in, shape: (rng.normal(0, np.sqrt(2 / fan_in), shape)).astype(np.float32)
         self.p = {
             "W1": he(in_ch * 25, (in_ch * self.k1 ** 2, c1)), "b1": np.zeros(c1, np.float32),
@@ -68,7 +73,7 @@ class ConvQNet:
     def copy_from(self, other):
         self.p = {k: v.copy() for k, v in other.p.items()}
 
-    def forward(self, x, keep=False):
+    def forward(self, x, keep=False, extra=None):
         p = self.p
         c1 = im2col(x, self.k1, self.s1)                       # N 14 14 100
         a1 = np.maximum(c1 @ p["W1"] + p["b1"], 0)             # N 14 14 16
@@ -76,6 +81,8 @@ class ConvQNet:
         c2 = im2col(a1c, self.k2, self.s2)                     # N 6 6 144
         a2 = np.maximum(c2 @ p["W2"] + p["b2"], 0)             # N 6 6 32
         f = a2.reshape(len(x), -1)
+        if self.n_extra:
+            f = np.concatenate([f, extra.reshape(len(x), -1)], 1)
         h = np.maximum(f @ p["W3"] + p["b3"], 0)
         q = h @ p["W4"] + p["b4"]
         if keep:
@@ -89,7 +96,10 @@ class ConvQNet:
         g = {"W4": h.T @ dq, "b4": dq.sum(0)}
         dh = (dq @ p["W4"].T) * (h > 0)
         g["W3"], g["b3"] = f.T @ dh, dh.sum(0)
-        da2 = ((dh @ p["W3"].T).reshape(a2.shape)) * (a2 > 0)
+        df = dh @ p["W3"].T
+        if self.n_extra:
+            df = df[:, :-self.n_extra]
+        da2 = df.reshape(a2.shape) * (a2 > 0)
         g["W2"] = c2.reshape(-1, c2.shape[-1]).T @ da2.reshape(-1, da2.shape[-1])
         g["b2"] = da2.sum((0, 1, 2))
         dc2 = da2 @ p["W2"].T
@@ -123,23 +133,26 @@ class BackpropAgent:
 
     def __init__(self, n_actions=5, stack=4, gamma=0.97, n_step=3, lr=2.5e-4, batch=32,
                  buffer=100_000, train_every=1, target_every=2000, pretrain=20000,
-                 explore=0.05, learn_start=2000, hidden=256, learn=True, seed=0, **_):
+                 explore=0.05, learn_start=2000, hidden=256, body=False, learn=True, seed=0, **_):
         self.rng = np.random.default_rng(seed)
         self.n_act, self.stack, self.gamma, self.n_step = n_actions, stack, gamma, n_step
         self.batch, self.train_every, self.target_every = batch, train_every, target_every
         self.pretrain, self.explore, self.learn_start = pretrain, explore, learn_start
         self.learn_on = learn
-        self.net = ConvQNet(in_ch=stack, hidden=hidden, seed=seed)
-        self.target = ConvQNet(in_ch=stack, hidden=hidden, seed=seed)
+        self.body_on = body
+        n_extra = 4 * stack if body else 0
+        self.net = ConvQNet(in_ch=stack, hidden=hidden, n_extra=n_extra, seed=seed)
+        self.target = ConvQNet(in_ch=stack, hidden=hidden, n_extra=n_extra, seed=seed)
         self.target.copy_from(self.net)
         self.opt = Adam(self.net.p, lr=lr)
         # replay: frames stored once; a state is the last `stack` frame indices
         self.cap = buffer
         self.frames = np.zeros((buffer, 32, 32), np.uint8)
+        self.touch = np.zeros((buffer, 4), np.uint8)
         self.acts = np.zeros(buffer, np.int64)
         self.rews = np.zeros(buffer, np.float32)
         self.n_stored, self.t = 0, 0
-        self.hist = []                     # last `stack` frames (current state)
+        self.hist, self.thist = [], []     # last `stack` frames / touches (current state)
         self.prev_a = None
         self.last_loss = 0.0
 
@@ -147,33 +160,39 @@ class BackpropAgent:
         return self.net.n_params()
 
     def _state(self, idx):
-        """Stacked states for buffer indices idx (the frame at idx is the newest)."""
-        offs = np.arange(-self.stack + 1, 1)
-        return self.frames[(idx[:, None] + offs) % self.cap].astype(np.float32)
+        """Stacked states (frames, touches) for buffer indices idx (idx is the newest)."""
+        j = (idx[:, None] + np.arange(-self.stack + 1, 1)) % self.cap
+        return self.frames[j].astype(np.float32), self.touch[j].astype(np.float32)
 
     def _epsilon(self):
         if self.t >= self.pretrain:
             return self.explore
         return 1.0 + (self.explore - 1.0) * self.t / self.pretrain
 
-    def act(self, frame, reward):
+    def act(self, frame, reward, body=None):
         self.t += 1
         f = (frame > 0.5).astype(np.uint8)
+        tc = (np.asarray(body["touch"]) > 0.5).astype(np.uint8) if body is not None \
+            else np.zeros(4, np.uint8)
         if self.learn_on:
             # buffer slot i holds frame_i, the move taken on it, and the reward that followed
             i = (self.t - 1) % self.cap
             if self.prev_a is not None:
                 j = (i - 1) % self.cap
                 self.acts[j], self.rews[j] = self.prev_a, reward
-            self.frames[i] = f
+            self.frames[i], self.touch[i] = f, tc
             self.n_stored = min(self.n_stored + 1, self.cap)
         self.hist = (self.hist + [f])[-self.stack:]
+        self.thist = (self.thist + [tc])[-self.stack:]
         while len(self.hist) < self.stack:
             self.hist.insert(0, f)
+        while len(self.thist) < self.stack:
+            self.thist.insert(0, tc)
         if self.rng.random() < (self._epsilon() if self.learn_on else 0.0):
             a = int(self.rng.integers(self.n_act))
         else:
-            q = self.net.forward(np.stack(self.hist)[None].astype(np.float32))[0]
+            q = self.net.forward(np.stack(self.hist)[None].astype(np.float32),
+                                 extra=np.stack(self.thist)[None].astype(np.float32))[0]
             a = int(np.argmax(q))
         self.prev_a = a
         if self.learn_on and self.t > self.learn_start and self.t % self.train_every == 0:
@@ -193,12 +212,12 @@ class BackpropAgent:
         idx = (cur - back) % self.cap
         n, g = self.n_step, self.gamma
         R = sum(g ** k * self.rews[(idx + k) % self.cap] for k in range(n))
-        s, s2 = self._state(idx), self._state((idx + n) % self.cap)
+        (s, ts), (s2, ts2) = self._state(idx), self._state((idx + n) % self.cap)
         # double DQN: online net picks the next move, target net values it
-        a2 = self.net.forward(s2).argmax(1)
-        q2 = self.target.forward(s2)[np.arange(self.batch), a2]
+        a2 = self.net.forward(s2, extra=ts2).argmax(1)
+        q2 = self.target.forward(s2, extra=ts2)[np.arange(self.batch), a2]
         y = R + g ** n * q2
-        q = self.net.forward(s, keep=True)
+        q = self.net.forward(s, keep=True, extra=ts)
         a = self.acts[idx]
         err = q[np.arange(self.batch), a] - y
         dq = np.zeros_like(q)
@@ -209,21 +228,22 @@ class BackpropAgent:
 
 def grad_check(seed=0):
     """Compare backprop gradients with finite differences on a tiny batch."""
-    net = ConvQNet(in_ch=2, seed=seed)
+    net = ConvQNet(in_ch=2, n_extra=8, seed=seed)
     for k in net.p:
         net.p[k] = net.p[k].astype(np.float64)
     rng = np.random.default_rng(seed)
     x = (rng.random((3, 2, 32, 32)) > 0.8).astype(np.float64)
+    e = (rng.random((3, 8)) > 0.5).astype(np.float64)
     dq = rng.normal(size=(3, 5))
-    net.forward(x, keep=True)
+    net.forward(x, keep=True, extra=e)
     g = net.backward(dq)
     worst = 0.0
     for k, w in net.p.items():
         for _ in range(5):
             i = tuple(rng.integers(s) for s in w.shape)
             old = w[i]
-            w[i] = old + 1e-5; lp = (net.forward(x) * dq).sum()
-            w[i] = old - 1e-5; lm = (net.forward(x) * dq).sum()
+            w[i] = old + 1e-5; lp = (net.forward(x, extra=e) * dq).sum()
+            w[i] = old - 1e-5; lm = (net.forward(x, extra=e) * dq).sum()
             w[i] = old
             num = (lp - lm) / 2e-5
             worst = max(worst, abs(num - g[k][i]) / max(1e-6, abs(num) + abs(g[k][i])))
@@ -231,4 +251,4 @@ def grad_check(seed=0):
 
 
 if __name__ == "__main__":
-    print("params", ConvQNet().n_params(), " grad check worst rel err", grad_check())
+    print("params", ConvQNet().n_params(), "with body", ConvQNet(n_extra=16).n_params(), " grad check worst rel err", grad_check())
