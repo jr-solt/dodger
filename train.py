@@ -274,8 +274,9 @@ def main():
                           f"alive by 10k: {[h[1] for h in g.hist[9::10]]}")
         elif isinstance(agent, ImagineAgent) and agent.learn_on and HAVE_MPL:
             save_outcome_maps(agent, os.path.join(args.out, f"outcomes_{tag}.png"))
-        if isinstance(agent, PatchAgent) and agent.learn_on and HAVE_MPL:
-            save_patch_types(agent, os.path.join(args.out, f"patch_types_{tag}.png"))
+        if isinstance(agent, PatchAgent) and agent.learn_on:
+            if HAVE_MPL:
+                save_patch_types(agent, os.path.join(args.out, f"patch_types_{tag}.png"))
             print(f"  patch types {agent.n_alive_types()}, scene nodes {agent.n_scenes}")
         if isinstance(agent, BackpropAgent):
             print(f"  weights {agent.n_params()}, last TD loss {agent.last_loss:.4f}")
