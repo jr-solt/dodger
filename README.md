@@ -6,6 +6,10 @@ signals available at that connection (plus broadcast reward/pain signals).
 
 **Full results and lessons: [FINDINGS.md](FINDINGS.md).**
 
+[![Forage task with the body brain: agent's 32×32 view and top-down map (2× speed)](media/forage_body_s1.gif)](media/forage_body_s1.mp4)
+
+*Forage with `--body` (2× speed). Click for the full-speed video.*
+
 ## Tasks
 
 - **Dodge** (default): every ball hurts. Metric: hit rate (random ≈ 40%).
